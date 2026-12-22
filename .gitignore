@@ -1,0 +1,9 @@
+*.log
+**/.DS_Store
+**/.vscode/
+**/*.swp
+config/sunshine/credentials/
+config/sunshine/sunshine_state.json
+config/sunshine/*.log
+config/sunshine/*.log.*
+

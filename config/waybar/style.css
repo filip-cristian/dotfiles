@@ -1,0 +1,71 @@
+@import "colors/vercel.css";
+
+* {
+    all: unset;
+    /* Google Sans for the text, GeistMono for the Nerd Font glyphs
+       (battery, volume) Google Sans has no codepoints for. */
+    font-family: "Google Sans", "GeistMono Nerd Font", sans-serif;
+    font-weight: 400;
+    transition: none;
+}
+
+/* The bar itself draws nothing: no background, no padding strip across the
+   top of the screen. Only the modules paint. */
+window#waybar {
+    background-color: transparent;
+    color: @fg;
+    opacity: 0.6;
+}
+
+#workspaces {
+    min-width: 100px;
+    font-size: 0.4rem;
+    padding: 2px 4px;
+    margin: 11px 0;
+    border-radius: 99px;
+}
+
+#workspaces button {
+    background-color: @bg4;
+    color: transparent;
+    padding: 0px 5px;
+    border-radius: 99px;
+    margin: 0 2px;
+    min-width: 4px;
+}
+
+#workspaces button.active {
+    background-color: @white;
+    min-width: 1.4rem;
+    font-weight: 400;
+}
+
+#clock,
+#clock#right {
+    margin: 0 15px;
+    font-weight: 500;
+    font-size: 1.12rem;
+}
+
+/* Same face and colour as the clock (Google Sans, inherited from *), one
+   weight lighter so the white does not pull the eye off the time. */
+#pulseaudio, #custom-battery {
+    padding: 0 10px;
+    font-weight: 400;
+    color: @white;
+}
+
+.modules-left {
+    margin-left: 12px;
+}
+
+.modules-right {
+    margin-right: 12px;
+}
+
+#cava {
+    margin: 12px;
+    font-size: 0.7rem;
+    letter-spacing: 1px;
+    color: @white;
+}
