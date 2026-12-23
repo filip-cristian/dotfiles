@@ -28,6 +28,10 @@
    -- supervise: restart sunshine if it crashes on disconnect, and recover
    -- hypridle/handoff state that the skipped undo hook never cleaned up.
    hl.exec_cmd("~/.local/bin/sunshine-supervise.sh")
+   -- Sunshine's prep_cmd only fires when an app launches/quits; this watcher
+   -- follows its log so a Moonlight pause/resume still hands the desktop back
+   -- to the monitor and returns it to the tablet on reconnect.
+   hl.exec_cmd("~/.local/bin/sunshine-session-watch.sh")
    -- Hand the desktop between the physical monitor and the iPad's HEADLESS
    -- output as focus moves between them (see scripts/handoff.sh).
    hl.exec_cmd("~/.local/bin/handoff.sh watch")

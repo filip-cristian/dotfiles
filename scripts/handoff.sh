@@ -19,6 +19,9 @@
 #   handoff.sh to-physical    move the HEADLESS workspaces onto the monitor
 #   handoff.sh focus <ws>     focus workspace <ws> on the active display,
 #                             moving it there first if it lives elsewhere
+#   handoff.sh cycle next|prev
+#                             cycle through the persistent and populated
+#                             workspaces on the active display
 #
 # Every path ends with focus and the cursor on a lit output. Workspace rules are
 # re-pinned to that output too, so a later `workspace N` keybind cannot pull a
@@ -31,6 +34,28 @@ PIDFILE="$RUNTIME/handoff-watch.pid"
 STATEFILE="$RUNTIME/handoff-active"
 LOG="${HANDOFF_LOG:-$HOME/.cache/handoff.log}"
 INTERNAL="eDP-1"
+
+# Resolve the live Hyprland instance from its lock file. Long-lived helpers (the
+# watcher, the Sunshine supervisor) survive a compositor restart, but their
+# inherited HYPRLAND_INSTANCE_SIGNATURE then points at the dead socket and every
+# hyprctl call fails. The lock file holds the running Hyprland PID and the
+# Wayland display to use, so refresh it before talking to Hyprland.
+refresh_hypr_env() {
+    local dir pid sig display
+    for dir in "$RUNTIME"/hypr/*; do
+        [ -r "$dir/hyprland.lock" ] || continue
+        pid=$(head -n 1 "$dir/hyprland.lock" 2>/dev/null)
+        [ -n "$pid" ] || continue
+        if [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "Hyprland" ]; then
+            sig="${dir##*/}"
+            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+            display=$(sed -n '2p' "$dir/hyprland.lock" 2>/dev/null)
+            [ -n "$display" ] && export WAYLAND_DISPLAY="$display"
+            return 0
+        fi
+    done
+    return 1
+}
 
 lua_provider() {
     [ "$(hyprctl dispatch 'hl.dsp.no_op()' 2>/dev/null)" = "ok" ]
@@ -315,11 +340,42 @@ apply_handoff() {
     log "handoff -> $target (workspace ${prev_ws:-none})"
 }
 
+# Workspace of the most recently focused mapped window. Used when handing off
+# for a Sunshine connect/disconnect so the apps stay in front: if the focused
+# output is sitting on an empty workspace (the default workspace a fresh
+# session lands on, or a workspace picked on the bar), returning to
+# `focused_workspace` shows a bare desktop and the apps look lost.
+last_app_workspace() {
+    hyprctl clients -j 2>/dev/null | python3 -c '
+import json, sys
+try:
+    clients = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+best = None
+for c in clients:
+    if not c.get("mapped", True) or c.get("hidden"):
+        continue
+    wid = (c.get("workspace") or {}).get("id", 0)
+    if not isinstance(wid, int) or wid <= 0:
+        continue
+    fh = c.get("focusHistoryID", 999999)
+    if fh is None or fh < 0:
+        fh = 999999
+    key = (fh, c.get("pid", 0))
+    if best is None or key < best[0]:
+        best = (key, wid)
+if best:
+    print(best[1])
+' 2>/dev/null
+}
+
 cmd_to_headless() {
     local target prev_ws
     target=$(headless_monitor)
     [ -n "$target" ] || return 0
-    prev_ws=$(focused_workspace)
+    prev_ws=$(last_app_workspace)
+    [ -n "$prev_ws" ] || prev_ws=$(focused_workspace)
     apply_handoff "$target" "$prev_ws"
 }
 
@@ -327,7 +383,8 @@ cmd_to_physical() {
     local target prev_ws
     target=$(physical_monitor)
     [ -n "$target" ] || return 0
-    prev_ws=$(focused_workspace)
+    prev_ws=$(last_app_workspace)
+    [ -n "$prev_ws" ] || prev_ws=$(focused_workspace)
     apply_handoff "$target" "$prev_ws"
 }
 
@@ -365,16 +422,62 @@ cmd_focus() {
     record_state "$target" "$ws"
 }
 
+# Focus the next/previous workspace on the active display. The cycle covers the
+# persistent desktop workspaces (1-5), the remote workspace (11) and any other
+# workspace that currently holds windows, so apps parked on a non-persistent
+# workspace (e.g. the default workspace a fresh session starts on) remain
+# reachable by scrolling the bar. Like focus, it moves the chosen workspace to
+# the active display first.
+cmd_cycle() {
+    local dir="${1:-next}" target current pick
+    target=$(active_target)
+    [ -n "$target" ] || return 0
+    ensure_lit "$target"
+    current=$(focused_workspace)
+    pick=$(workspaces_json | python3 -c '
+import json, sys
+direction = 1 if sys.argv[1] in ("+1", "next", "down", "1") else -1
+try:
+    workspaces = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+raw = sys.argv[2]
+current = int(raw) if raw.lstrip("-").isdigit() else 0
+ids = set()
+for w in workspaces:
+    wid = w.get("id", 0)
+    if wid <= 0:
+        continue
+    if wid in (1, 2, 3, 4, 5, 11) or (w.get("windows", 0) or 0) > 0:
+        ids.add(wid)
+if current > 0:
+    ids.add(current)
+ordered = sorted(ids)
+if not ordered:
+    sys.exit(0)
+if current in ordered:
+    idx = ordered.index(current)
+else:
+    idx = -1 if direction > 0 else 0
+print(ordered[(idx + direction) % len(ordered)])
+' "$dir" "$current")
+    [ -n "$pick" ] || return 0
+    cmd_focus "$pick"
+}
+
 cmd_watch() {
     if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
         exit 0
     fi
     echo $$ > "$PIDFILE"
-    trap 'rm -f "$PIDFILE"' EXIT INT TERM
+    trap 'rm -f "$PIDFILE"' EXIT
+    trap 'exit 0' INT TERM
 
     local candidate="" candidate_since=0 now target focused prev_ws applied
+    local last_sig=""
     while :; do
         command -v hyprctl >/dev/null 2>&1 || { sleep 2; continue; }
+        refresh_hypr_env
         focused=$(focused_monitor)
         if [ -z "$focused" ]; then
             sleep 1
@@ -383,6 +486,15 @@ cmd_watch() {
 
         target=$(active_target)
         [ -n "$target" ] || { sleep 1; continue; }
+        if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ "${HYPRLAND_INSTANCE_SIGNATURE:-}" != "$last_sig" ]; then
+            if [ -n "$last_sig" ]; then
+                # Hyprland was restarted: the compositor lost every runtime
+                # workspace pin and the state file describes the dead session.
+                rm -f "$STATEFILE" 2>/dev/null
+            fi
+            last_sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+            pin_workspaces "$target"
+        fi
         applied=$(read_state_target)
         now=$(date +%s%N 2>/dev/null || echo 0)
 
@@ -409,11 +521,14 @@ cmd_watch() {
     done
 }
 
+refresh_hypr_env
+
 case "${1:-watch}" in
     watch)       cmd_watch ;;
     to-headless) cmd_to_headless ;;
     to-physical) cmd_to_physical ;;
     focus)       shift; cmd_focus "$@" ;;
+    cycle)       shift; cmd_cycle "${1:-next}" ;;
     status)
         printf 'focused: %s\n' "$(focused_monitor)"
         printf 'target: %s\n' "$(active_target)"
@@ -422,7 +537,7 @@ case "${1:-watch}" in
         printf 'state: %s\n' "$(cat "$STATEFILE" 2>/dev/null)"
         ;;
     *)
-        echo "usage: $0 [watch|to-headless|to-physical|focus <ws>|status]" >&2
+        echo "usage: $0 [watch|to-headless|to-physical|focus <ws>|cycle next|prev|status]" >&2
         exit 2
         ;;
 esac

@@ -33,9 +33,33 @@ cleanup() {
     [ -n "$child" ] && kill "$child" 2>/dev/null
     rm -f "$PIDFILE"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+
+# The supervisor outlives a Hyprland restart (e.g. after pkill hyprland), but
+# its inherited HYPRLAND_INSTANCE_SIGNATURE points at the old session's dead
+# socket. Re-resolve the live instance from the lock file before every hyprctl
+# call, and note the signature so a changed session restarts Sunshine against
+# a freshly created HEADLESS output instead of its dead Wayland connection.
+refresh_hypr_env() {
+    local dir pid sig display
+    for dir in "$RUNTIME"/hypr/*; do
+        [ -r "$dir/hyprland.lock" ] || continue
+        pid=$(head -n 1 "$dir/hyprland.lock" 2>/dev/null)
+        [ -n "$pid" ] || continue
+        if [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = "Hyprland" ]; then
+            sig="${dir##*/}"
+            export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+            display=$(sed -n '2p' "$dir/hyprland.lock" 2>/dev/null)
+            [ -n "$display" ] && export WAYLAND_DISPLAY="$display"
+            return 0
+        fi
+    done
+    return 1
+}
 
 headless_monitor() {
+    refresh_hypr_env
     hyprctl monitors -j 2>/dev/null | python3 -c '
 import json, sys
 try:
@@ -61,6 +85,7 @@ recover_session() {
 
 start_child() {
     local headless
+    refresh_hypr_env
     headless=$(headless_monitor)
     if [ -n "$headless" ]; then
         # Reuse the existing output; keep sunshine.conf pointing at it.
@@ -75,9 +100,31 @@ start_child() {
     child=$!
 }
 
+refresh_hypr_env
+
 while :; do
     start_child
-    wait "$child"
+    child_sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+    child_start=$(date +%s)
+    # While Sunshine is alive, watch for a Hyprland restart or a vanished
+    # HEADLESS output. Either leaves Sunshine bound to a dead/incorrect output,
+    # so stop it and let the loop recreate HEADLESS and restart Sunshine.
+    while kill -0 "$child" 2>/dev/null; do
+        refresh_hypr_env
+        now_sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+        if [ -n "$child_sig" ] && [ -n "$now_sig" ] && [ "$now_sig" != "$child_sig" ]; then
+            printf '%s\n' "$(date -Iseconds) hyprland instance changed; restarting sunshine" >> "$LOG" 2>/dev/null
+            kill "$child" 2>/dev/null; sleep 0.5; kill -9 "$child" 2>/dev/null
+            break
+        fi
+        if [ $(( $(date +%s) - child_start )) -ge 5 ] && [ -z "$(headless_monitor)" ]; then
+            printf '%s\n' "$(date -Iseconds) HEADLESS output vanished; restarting sunshine" >> "$LOG" 2>/dev/null
+            kill "$child" 2>/dev/null; sleep 0.5; kill -9 "$child" 2>/dev/null
+            break
+        fi
+        sleep 1
+    done
+    wait "$child" 2>/dev/null
     rc=$?
     log_msg="$(date -Iseconds) sunshine exited (status $rc); recovering"
     printf '%s\n' "$log_msg" >> "$LOG" 2>/dev/null

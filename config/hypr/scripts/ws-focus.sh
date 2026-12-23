@@ -11,8 +11,20 @@
 
 set -u
 
-ws="${1:?usage: $0 <workspace>}"
+ws="${1:?usage: $0 <workspace|cycle>}"
 HANDOFF="$HOME/.local/bin/handoff.sh"
+
+if [ "$ws" = "cycle" ]; then
+    dir="${2:-next}"
+    if [ -x "$HANDOFF" ]; then
+        exec "$HANDOFF" cycle "$dir"
+    fi
+    step="+1"
+    [ "$dir" = "prev" ] && step="-1"
+    hyprctl dispatch "hl.dsp.focus({workspace = \"e$step\"})" >/dev/null 2>&1 ||
+        hyprctl dispatch "workspace e$step" >/dev/null 2>&1
+    exit 0
+fi
 
 if [ -x "$HANDOFF" ]; then
     exec "$HANDOFF" focus "$ws"
@@ -20,5 +32,5 @@ fi
 
 # Fallback if the helper has not been installed yet: dispatch directly on the
 # focused output without lighting a dark monitor.
-hyprctl dispatch "hl.dsp.focus({workspace = $ws})" >/dev/null 2>&1 ||
-    hyprctl dispatch workspace "$ws" >/dev/null 2>&1
+hyprctl dispatch "hl.dsp.focus({workspace = \"$ws\"})" >/dev/null 2>&1 ||
+    hyprctl dispatch "workspace $ws" >/dev/null 2>&1

@@ -37,8 +37,8 @@
         "persistent-only": true,
         "format": "{icon}",
         "on-click": "activate",
-        "on-scroll-up": "hyprctl dispatch workspace e-1",
-        "on-scroll-down": "hyprctl dispatch workspace e+1",
+        "on-scroll-up": "~/.config/hypr/scripts/ws-focus.sh cycle prev",
+        "on-scroll-down": "~/.config/hypr/scripts/ws-focus.sh cycle next",
         "persistent-workspaces": {
             "*": [1, 2, 3, 4, 5]
         },
