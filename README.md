@@ -1,4 +1,4 @@
-# larp2 - My Dotfiles
+# dotfiles - My Dotfiles
 
 This repository contains my personal system configuration files extracted directly from my machine. The configurations are managed using symlinks, meaning any changes made to configuration files on the system are instantly tracked here and ready to be committed.
 
@@ -19,7 +19,7 @@ This repository contains my personal system configuration files extracted direct
 ## Directory Structure
 
 ```text
-larp2/
+dotfiles/
 ├── config/                  # Symlinked into ~/.config/
 │   ├── cava/
 │   ├── fish/
@@ -64,7 +64,7 @@ To apply these configuration files onto a new system or restore them on your cur
 
 1. Clone or navigate to the repository directory:
    ```bash
-   cd ~/larp2
+   cd ~/dotfiles
    ```
 
 2. Run the installer script:
@@ -170,7 +170,7 @@ Because the configurations are symlinked, editing any file under `~/.config/` (f
 
 To save and push changes:
 ```bash
-cd ~/larp2
+cd ~/dotfiles
 git status
 git add .
 git commit -m "Update configuration"
