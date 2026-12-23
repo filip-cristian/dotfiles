@@ -29,8 +29,18 @@ echo $$ > "$PIDFILE"
 
 child=""
 
+restore_power_profile() {
+    local state_file="$RUNTIME/sunshine-power-profile" saved
+    command -v powerprofilesctl >/dev/null 2>&1 || return 0
+    [ -s "$state_file" ] || return 0
+    saved=$(cat "$state_file" 2>/dev/null)
+    [ -n "$saved" ] && powerprofilesctl set "$saved" >/dev/null 2>&1 || true
+    rm -f "$state_file"
+}
+
 cleanup() {
     [ -n "$child" ] && kill "$child" 2>/dev/null
+    restore_power_profile
     rm -f "$PIDFILE"
 }
 trap cleanup EXIT
@@ -75,8 +85,10 @@ for m in monitors:
 }
 
 recover_session() {
-    # Resume hypridle in case Sunshine died before the undo hook could run.
+    # Resume hypridle and the power profile in case Sunshine died before the
+    # undo hook could run.
     pkill -CONT -x hypridle 2>/dev/null
+    restore_power_profile
     # Return workspaces/cursor from HEADLESS to the physical monitor.
     if [ -x "$HANDOFF" ]; then
         "$HANDOFF" to-physical >> "$LOG" 2>&1
