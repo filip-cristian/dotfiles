@@ -4,9 +4,11 @@
 # Responsibilities (in order):
 #   1. Drop any active hyprlock via loginctl (NOT pkill — see history note).
 #   2. Pause hypridle so the session won't lock/dim/suspend during remote use.
-#   3. Switch to the performance power profile for the stream (autostart puts
-#      the laptop in power-saver); remember the previous profile so disconnect
-#      or a Sunshine crash restores it.
+#   3. Switch to the balanced power profile for the stream (autostart puts the
+#      laptop in power-saver) and force the iGPU into its high DPM state;
+#      remember both previous states so disconnect or a Sunshine crash
+#      restores them. Balanced keeps the CPU cool and the fan quiet while the
+#      GPU does the encoding, so performance mode is unnecessary.
 #   4. Recreate HEADLESS if it vanished (e.g. across S3 resume).
 #   5. Hand the desktop's workspaces over to HEADLESS (handoff.sh), so the iPad
 #      sees the apps that were open on the monitor. The physical monitor is left
@@ -33,17 +35,31 @@ loginctl unlock-session 2>/dev/null
 # --- 2. pause hypridle (SIGSTOP preserves state for SIGCONT in disconnect) --
 pkill -STOP -x hypridle 2>/dev/null
 
-# --- 3. performance power profile while streaming ---------------------------
+# --- 3. streaming power profile + GPU clocks --------------------------------
 # Save the current profile once (the pre-stream one), then switch to
-# performance so the encoder and capture path run at full clocks. Disconnect
-# and the supervisor restore the saved profile.
+# balanced. On this ASUS laptop performance pins the CPU near 4.5 GHz even at
+# idle and drives the fan to ~5200 RPM; balanced keeps the GPU encoder clock
+# just as high with ~10 C lower package temperature and a quiet fan. The GPU
+# DPM state is set to "high" separately below to cut encode latency.
 PWR_STATE="${XDG_RUNTIME_DIR:-/tmp}/sunshine-power-profile"
 if command -v powerprofilesctl >/dev/null 2>&1; then
     if [ ! -s "$PWR_STATE" ]; then
         powerprofilesctl get 2>/dev/null > "$PWR_STATE" || rm -f "$PWR_STATE"
     fi
-    powerprofilesctl set performance >/dev/null 2>&1 || true
+    powerprofilesctl set balanced >/dev/null 2>&1 || true
 fi
+
+# Pin the iGPU to its highest DPM state only while streaming. The sysfs
+# attribute is made group-writable by amdgpu-streaming-perms.service (wheel);
+# if it is not writable this is skipped and the GPU stays on auto.
+GPU_STATE="${XDG_RUNTIME_DIR:-/tmp}/sunshine-gpu-dpm"
+for gpu_dpm in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+    [ -w "$gpu_dpm" ] || continue
+    if [ ! -s "$GPU_STATE" ]; then
+        cat "$gpu_dpm" > "$GPU_STATE" 2>/dev/null || rm -f "$GPU_STATE"
+    fi
+    echo high > "$gpu_dpm" 2>/dev/null || true
+done
 
 # --- 4. find the persistent HEADLESS, self-heal if it is gone ---------------
 HEADLESS=$(hyprctl monitors -j | python3 -c \

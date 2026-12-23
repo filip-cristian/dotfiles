@@ -1,0 +1,11 @@
+[Unit]
+Description=Allow wheel group to tune amdgpu DPM for streaming
+After=systemd-udev-settle.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for f in /sys/class/drm/card*/device/power_dpm_force_performance_level; do [ -e "$f" ] || continue; chgrp wheel "$f"; chmod 0664 "$f"; done'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

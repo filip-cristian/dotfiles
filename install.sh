@@ -198,6 +198,7 @@ configs_to_link=(
     "hypr"
     "kitty"
     "rofi"
+    "tofi"
     "starship.toml"
     "sunshine"
     "swaync"
@@ -502,6 +503,17 @@ if [ -d "$SYSTEM_DIR" ]; then
     install_system_file "/etc/systemd/system/battery-charge-limit.service" 644
     install_system_file "/etc/udev/rules.d/60-battery-charge-limit.rules" 644
 
+    # Sunshine pins the iGPU to the high DPM state only while streaming; the
+    # sysfs attribute is root-owned, so let wheel write it and restore the
+    # original value from the connect/disconnect hooks.
+    install_system_file "/etc/systemd/system/amdgpu-streaming-perms.service" 644
+
+    # Let Sunshine raise its capture/encode threads to negative nice values
+    # (CAP_SYS_NICE there is only effective for the early EGL worker threads).
+    if ! grep -qE "^${USER}[[:space:]]+-[[:space:]]+nice[[:space:]]+40" /etc/security/limits.conf 2>/dev/null; then
+        printf '\n%s - nice 40\n' "$USER" | sudo tee -a /etc/security/limits.conf >/dev/null
+    fi
+
     sudo systemctl daemon-reload
     sudo udevadm control --reload 2>/dev/null || true
     success "System configuration installed and systemd reloaded."
@@ -516,6 +528,12 @@ if [ -d "$SYSTEM_DIR" ]; then
         info "Enabling the pass-through charge limit..."
         sudo systemctl enable --now battery-charge-limit.service
         sudo /usr/local/bin/battery-charge-limit.sh --status || true
+    fi
+
+    if [ -f "/etc/systemd/system/amdgpu-streaming-perms.service" ]; then
+        info "Enabling amdgpu streaming permissions..."
+        sudo systemctl enable --now amdgpu-streaming-perms.service
+        success "Wheel can tune amdgpu DPM for streaming."
     fi
 
     if [ -x "/usr/local/bin/cups-printer.sh" ] && command -v lpadmin &>/dev/null; then

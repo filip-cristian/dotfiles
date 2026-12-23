@@ -31,16 +31,30 @@ child=""
 
 restore_power_profile() {
     local state_file="$RUNTIME/sunshine-power-profile" saved
-    command -v powerprofilesctl >/dev/null 2>&1 || return 0
+    if command -v powerprofilesctl >/dev/null 2>&1 && [ -s "$state_file" ]; then
+        saved=$(cat "$state_file" 2>/dev/null)
+        [ -n "$saved" ] && powerprofilesctl set "$saved" >/dev/null 2>&1 || true
+        rm -f "$state_file"
+    fi
+}
+
+restore_gpu_dpm() {
+    local state_file="$RUNTIME/sunshine-gpu-dpm" saved gpu_dpm
     [ -s "$state_file" ] || return 0
     saved=$(cat "$state_file" 2>/dev/null)
-    [ -n "$saved" ] && powerprofilesctl set "$saved" >/dev/null 2>&1 || true
+    if [ -n "$saved" ]; then
+        for gpu_dpm in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
+            [ -w "$gpu_dpm" ] || continue
+            echo "$saved" > "$gpu_dpm" 2>/dev/null || true
+        done
+    fi
     rm -f "$state_file"
 }
 
 cleanup() {
     [ -n "$child" ] && kill "$child" 2>/dev/null
     restore_power_profile
+    restore_gpu_dpm
     rm -f "$PIDFILE"
 }
 trap cleanup EXIT
@@ -89,6 +103,7 @@ recover_session() {
     # undo hook could run.
     pkill -CONT -x hypridle 2>/dev/null
     restore_power_profile
+    restore_gpu_dpm
     # Return workspaces/cursor from HEADLESS to the physical monitor.
     if [ -x "$HANDOFF" ]; then
         "$HANDOFF" to-physical >> "$LOG" 2>&1

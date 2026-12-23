@@ -69,7 +69,6 @@ cava
 openssh
 plasma-login-manager
 wl-clipboard
-wofi
 mesa
 moonlight-qt
 apostrophe

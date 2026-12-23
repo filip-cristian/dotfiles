@@ -5,7 +5,7 @@
 -- Set programs that you use
 local terminal    = "kitty"
 local fileManager = "dolphin"
-local menu        = "./.config/rofi/type-7/launcher.sh"
+local menu        = "tofi-drun"
 
 ---------------------
 ---- KEYBINDINGS ----
