@@ -11,4 +11,7 @@ hl.config({
     xwayland = {
         force_zero_scaling = true,     -- Force zero scaling for XWayland (disable scaling)
     },
+    debug = {
+        disable_scale_checks = true,   -- allow the headless output's native 2732x2048 at true scale 1.5
+    },
 })
