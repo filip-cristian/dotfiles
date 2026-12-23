@@ -25,6 +25,7 @@ micro
 nano
 network-manager-applet
 networkmanager
+iw
 inter-font
 noto-fonts
 noto-fonts-cjk

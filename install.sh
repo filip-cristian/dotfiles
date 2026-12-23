@@ -514,9 +514,37 @@ if [ -d "$SYSTEM_DIR" ]; then
         printf '\n%s - nice 40\n' "$USER" | sudo tee -a /etc/security/limits.conf >/dev/null
     fi
 
+    # Disable Wi-Fi power saving globally so Moonlight/Sunshine UDP traffic
+    # keeps low latency instead of waiting on power-save sleep intervals.
+    install_system_file "/etc/NetworkManager/conf.d/10-wifi-powersave-off.conf" 644
+
     sudo systemctl daemon-reload
     sudo udevadm control --reload 2>/dev/null || true
     success "System configuration installed and systemd reloaded."
+
+    # Sunshine's encoder/capture threads need effective capabilities for
+    # priority and KMS; the AUR package ships permitted-only caps.
+    if [ -x /usr/bin/sunshine ]; then
+        if sudo setcap 'cap_sys_admin,cap_sys_nice=ep' /usr/bin/sunshine; then
+            success "Sunshine capabilities set (cap_sys_admin,cap_sys_nice=ep)."
+        else
+            warn "Could not setcap /usr/bin/sunshine — high-priority encoding will be unavailable."
+        fi
+    fi
+
+    # Apply the Wi-Fi power-save setting to existing profiles and the live
+    # interface too, without bouncing the connection.
+    if command -v nmcli &>/dev/null; then
+        sudo nmcli general reload conf 2>/dev/null || true
+        while IFS= read -r con; do
+            [ -n "$con" ] && sudo nmcli connection modify "$con" 802-11-wireless.powersave 2 || true
+        done < <(nmcli -t -f NAME,TYPE connection show | awk -F: '$2=="802-11-wireless"{print $1}')
+        if command -v iw &>/dev/null; then
+            for dev in $(iw dev | awk '$1=="Interface"{print $2}'); do
+                sudo iw dev "$dev" set power_save off 2>/dev/null || true
+            done
+        fi
+    fi
 
     if [ -f "/etc/systemd/system/bluetooth-audio-ready.service" ]; then
         info "Enabling the Bluetooth audio target at boot..."
