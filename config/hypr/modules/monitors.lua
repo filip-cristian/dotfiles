@@ -70,16 +70,12 @@ hl.monitor({
 -- re-applies it instead of dropping the runtime setting and auto-placing it
 -- on-screen. Inert when Sunshine isn't running.
 --
--- 2732x2048 @ 1, i.e. the tablet panel's native mode at true 1:1 pixel scale.
--- Both halves of that matter:
---   * the mode must be native, because Moonlight blits the captured frame onto
---     the tablet's 2732x2048 screen — any other mode (2736x2052 for 1.5,
---     2744x2058 for 1.75) has to be rescaled by the client, which softens
---     every pixel;
---   * the scale must be a whole number, because a fractional one (1.5, 2/3 of
---     a pixel per unit) rasterises text off-grid and blurs it.
--- Scale 1 gives the full 2732x2048 logical desktop with a smaller UI and no
--- fractional scaling (the laptop panel keeps its own 1.5 scale).
+-- 2733x2049 @ 1.5: the tablet panel's native 2732x2048 plus one pixel per axis.
+-- Hyprland only accepts scales whose logical resolution divides to an exact
+-- integer (it validates fractional scales on the 1/120 grid), so 2732x2048 at
+-- 1.5 snaps to 4/3 = 2049x1536; 2733x2049 / 1.5 = 1822x1366 exactly, giving a
+-- readable 1.5x UI while Moonlight's client-side rescale is only 1 pixel.
+-- The laptop panel keeps its own 1.5 scale.
 -- Applied to whatever HEADLESS-N currently exists rather than to the literal
 -- name "HEADLESS-1": Hyprland names a new virtual output with the next free
 -- index, so after a recreation (sunshine-start.sh removes the old one and
@@ -89,7 +85,7 @@ hl.monitor({
 -- a reload resets the output to the default 1920x1080 — a client mid-stream
 -- drops to a quarter of the panel's pixels. Enumerating at load keeps the
 -- geometry correct across reloads whatever the index.
-local HEADLESS_MODE = "2732x2048@60.00"
+local HEADLESS_MODE = "2733x2049@60.00"
 
 local function apply_headless_geometry()
     local ok, monitors = pcall(function()
@@ -105,7 +101,7 @@ local function apply_headless_geometry()
                 output   = name,
                 mode     = HEADLESS_MODE,
                 position = "9999x0",
-                scale    = 1,
+                scale    = 1.5,
             })
         end
     end
