@@ -1,0 +1,15 @@
+#!/bin/bash
+# Run the official Blanc AppImage instead of the AUR blanc-bin launcher.
+# Blanc 1.56.1 needs its bundled Electron 45.5.0+wvcus runtime (Widevine
+# components API); blanc-bin launches the system electron45, which lacks that
+# API and aborts with "The ECS package requires its declared runtime".
+set -e
+
+APPIMAGE="${BLANC_APPIMAGE:-${XDG_DATA_HOME:-$HOME/.local/share}/blanc/Blanc.AppImage}"
+if [ ! -x "$APPIMAGE" ]; then
+    echo "blanc: AppImage not found at $APPIMAGE" >&2
+    echo "Download the official AppImage from https://github.com/bnfy/blanc/releases and save it there." >&2
+    exit 1
+fi
+
+exec "$APPIMAGE" "$@"

@@ -274,6 +274,16 @@ if [ -d "$scripts_src" ]; then
     success "Scripts installed to ~/.local/bin."
 fi
 
+# Blanc 1.56.1 requires the Electron runtime bundled in its official AppImage;
+# the AUR blanc-bin launcher uses system electron45 and exits with an ECS error.
+# Expose the AppImage wrapper from ~/.local/bin on the system PATH as well,
+# because Hyprland and .desktop launchers resolve `blanc` through their own PATH
+# that does not include ~/.local/bin.
+if [ -f "$HOME/.local/bin/blanc" ]; then
+    sudo ln -sf "$HOME/.local/bin/blanc" /usr/local/bin/blanc
+    success "Blanc wrapper linked to /usr/local/bin/blanc."
+fi
+
 # 7. LibreWolf Configuration & Extensions
 if command -v librewolf &>/dev/null; then
     info "Configuring LibreWolf (Search, Cookies, Extensions, gwfox Theme)..."
