@@ -70,7 +70,7 @@ hl.monitor({
 -- re-applies it instead of dropping the runtime setting and auto-placing it
 -- on-screen. Inert when Sunshine isn't running.
 --
--- 2732x2048 @ 2, i.e. the tablet panel's native mode at an integer scale.
+-- 2732x2048 @ 1, i.e. the tablet panel's native mode at true 1:1 pixel scale.
 -- Both halves of that matter:
 --   * the mode must be native, because Moonlight blits the captured frame onto
 --     the tablet's 2732x2048 screen — any other mode (2736x2052 for 1.5,
@@ -78,10 +78,8 @@ hl.monitor({
 --     every pixel;
 --   * the scale must be a whole number, because a fractional one (1.5, 2/3 of
 --     a pixel per unit) rasterises text off-grid and blurs it.
--- 2 halves the desktop to 1366x1024 — bigger UI than the 1.5 setup gave. The
--- fractional scales were dropped for exactly this: Hyprland silently snaps
--- them anyway (it refuses 1.4 outright, and running 1.5 on the native mode
--- collapses to 4/3 = 2049x1536).
+-- Scale 1 gives the full 2732x2048 logical desktop with a smaller UI and no
+-- fractional scaling (the laptop panel keeps its own 1.5 scale).
 -- Applied to whatever HEADLESS-N currently exists rather than to the literal
 -- name "HEADLESS-1": Hyprland names a new virtual output with the next free
 -- index, so after a recreation (sunshine-start.sh removes the old one and
@@ -107,7 +105,7 @@ local function apply_headless_geometry()
                 output   = name,
                 mode     = HEADLESS_MODE,
                 position = "9999x0",
-                scale    = 2,
+                scale    = 1,
             })
         end
     end
