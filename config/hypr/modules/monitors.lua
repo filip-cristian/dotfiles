@@ -146,3 +146,12 @@ end
 hl.exec_cmd(os.getenv("HOME") .. "/.config/hypr/scripts/panel.sh sync")
 hl.on("monitor.added", resync_panel)
 hl.on("monitor.removed", resync_panel)
+
+-- A config reload (including Hyprland's auto-reload on file edits) re-applies
+-- monitor rules and can reset focus to the physical monitor while the desktop
+-- actually lives on HEADLESS during a tablet stream. Restore the recorded
+-- handoff target so editing config never moves apps away from the iPad or
+-- strands a remote session on an empty display.
+hl.on("config.reloaded", function()
+    hl.exec_cmd(os.getenv("HOME") .. "/.local/bin/handoff.sh reload")
+end)

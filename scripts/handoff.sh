@@ -388,6 +388,38 @@ cmd_to_physical() {
     apply_handoff "$target" "$prev_ws"
 }
 
+# Restore the display/workspace recorded in the state file. Used after a config
+# reload: Hyprland re-applies monitor rules and can reset focus to the physical
+# monitor, which must not be confused with the user switching displays while a
+# tablet stream is active. If the state says HEADLESS but the output is not
+# there (e.g. early startup before Sunshine creates it), do nothing.
+cmd_restore() {
+    local state_target state_ws target
+    state_target=$(read_state_target)
+    state_ws=$(read_state_workspace)
+    [ -n "$state_target" ] || return 0
+    case "$state_target" in
+        *HEADLESS*)
+            target=$(headless_monitor)
+            [ -n "$target" ] || return 0
+            ;;
+        *)
+            target=$(physical_monitor)
+            [ -n "$target" ] || return 0
+            ;;
+    esac
+    [ -n "$state_ws" ] || state_ws=$(last_app_workspace)
+    apply_handoff "$target" "$state_ws"
+}
+
+# Called from the config.reloaded hook. Record a guard timestamp so the watcher
+# ignores the reload's focus reset while this restore runs, then restore.
+cmd_reload() {
+    mkdir -p "$RUNTIME" 2>/dev/null
+    date +%s%N > "$RUNTIME/handoff-reload-guard" 2>/dev/null
+    cmd_restore
+}
+
 cmd_focus() {
     local ws="${1:?usage: $0 focus <workspace>}"
     local target cur
@@ -465,6 +497,14 @@ print(ordered[(idx + direction) % len(ordered)])
     cmd_focus "$pick"
 }
 
+reload_recent() {
+    local guard="$RUNTIME/handoff-reload-guard" now g
+    [ -r "$guard" ] || return 1
+    now=$(date +%s%N 2>/dev/null || echo 0)
+    g=$(cat "$guard" 2>/dev/null || echo 0)
+    [ "$now" != "0" ] && [ "$g" != "0" ] && [ $((now - g)) -lt 3000000000 ]
+}
+
 cmd_watch() {
     if [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE" 2>/dev/null)" 2>/dev/null; then
         exit 0
@@ -499,7 +539,15 @@ cmd_watch() {
         now=$(date +%s%N 2>/dev/null || echo 0)
 
         if [ "$target" != "$applied" ]; then
-            if [ "$target" != "$candidate" ]; then
+            if reload_recent; then
+                # A config reload re-applies monitor rules and can reset focus
+                # to the physical monitor. That is not the user switching
+                # displays; keep the recorded target (HEADLESS while the
+                # tablet is streaming) so a config edit cannot strand the
+                # session on an empty output.
+                cmd_restore
+                candidate=""
+            elif [ "$target" != "$candidate" ]; then
                 candidate="$target"
                 candidate_since="$now"
             elif [ "$candidate_since" != "0" ] && [ $((now - candidate_since)) -ge 500000000 ]; then
@@ -527,6 +575,8 @@ case "${1:-watch}" in
     watch)       cmd_watch ;;
     to-headless) cmd_to_headless ;;
     to-physical) cmd_to_physical ;;
+    restore)     cmd_restore ;;
+    reload)      cmd_reload ;;
     focus)       shift; cmd_focus "$@" ;;
     cycle)       shift; cmd_cycle "${1:-next}" ;;
     status)
@@ -537,7 +587,7 @@ case "${1:-watch}" in
         printf 'state: %s\n' "$(cat "$STATEFILE" 2>/dev/null)"
         ;;
     *)
-        echo "usage: $0 [watch|to-headless|to-physical|focus <ws>|cycle next|prev|status]" >&2
+        echo "usage: $0 [watch|to-headless|to-physical|restore|reload|focus <ws>|cycle next|prev|status]" >&2
         exit 2
         ;;
 esac
