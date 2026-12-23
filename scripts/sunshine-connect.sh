@@ -80,9 +80,9 @@ if [ -z "$HEADLESS" ]; then
         exit 0
     fi
     if [ "$HYPR_CONF_PROVIDER" = "lua" ] ; then
-        hyprctl eval "hl.monitor({output=\"$HEADLESS\", mode=\"2733x2049@60.00\", position=\"9999x0\", scale=1.5})" >> "$LOG" 2>&1
+        hyprctl eval "hl.monitor({output=\"$HEADLESS\", mode=\"2732x2048@60.00\", position=\"9999x0\", scale=1.3333334})" >> "$LOG" 2>&1
     else
-        hyprctl keyword monitor "$HEADLESS,2733x2049@60,9999x0,1.5" >> "$LOG" 2>&1
+        hyprctl keyword monitor "$HEADLESS,2732x2048@60,9999x0,1.3333334" >> "$LOG" 2>&1
     fi
     sed -i "s/^output_name *=.*/output_name = $HEADLESS/" "$CONF"
     if [ -x "$HANDOFF" ]; then

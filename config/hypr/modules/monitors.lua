@@ -70,11 +70,12 @@ hl.monitor({
 -- re-applies it instead of dropping the runtime setting and auto-placing it
 -- on-screen. Inert when Sunshine isn't running.
 --
--- 2733x2049 @ 1.5: the tablet panel's native 2732x2048 plus one pixel per axis.
--- Hyprland only accepts scales whose logical resolution divides to an exact
--- integer (it validates fractional scales on the 1/120 grid), so 2732x2048 at
--- 1.5 snaps to 4/3 = 2049x1536; 2733x2049 / 1.5 = 1822x1366 exactly, giving a
--- readable 1.5x UI while Moonlight's client-side rescale is only 1 pixel.
+-- 2732x2048 @ 4/3: the tablet panel's native mode at Hyprland's exact fractional
+-- scale (2732x2048 / 1.3333334 = 2049x1536 exact integers). Hyprland only
+-- accepts scales whose logical resolution is an exact integer, so native
+-- 2732x2048 cannot do 1.5 (it snaps to 4/3). Using a 1px larger 2733x2049 mode
+-- to make 1.5 valid made Moonlight resample the whole frame and look fuzzy;
+-- staying native keeps the stream 1:1 while giving a UI between scale 1 and 2.
 -- The laptop panel keeps its own 1.5 scale.
 -- Applied to whatever HEADLESS-N currently exists rather than to the literal
 -- name "HEADLESS-1": Hyprland names a new virtual output with the next free
@@ -85,7 +86,7 @@ hl.monitor({
 -- a reload resets the output to the default 1920x1080 — a client mid-stream
 -- drops to a quarter of the panel's pixels. Enumerating at load keeps the
 -- geometry correct across reloads whatever the index.
-local HEADLESS_MODE = "2733x2049@60.00"
+local HEADLESS_MODE = "2732x2048@60.00"
 
 local function apply_headless_geometry()
     local ok, monitors = pcall(function()
@@ -101,7 +102,7 @@ local function apply_headless_geometry()
                 output   = name,
                 mode     = HEADLESS_MODE,
                 position = "9999x0",
-                scale    = 1.5,
+                scale    = 1.3333334,
             })
         end
     end

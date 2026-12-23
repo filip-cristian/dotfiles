@@ -43,16 +43,16 @@ fi
 
 echo "$(date -Iseconds) Headless created: $HEADLESS" >> "$LOG"
 
-# 2733x2049@60 — the tablet's native 2732x2048 plus one pixel per axis, at scale 1.5
-# (logical 1822x1366), placed far off-screen so it can't be reached with the mouse.
-# Hyprland only accepts fractional scales that give an exact integer logical size, so
-# 2732x2048 at 1.5 snaps to 4/3; the 1px larger mode keeps 1.5 valid while Moonlight's
-# client-side rescale is only 1 pixel. Keep in sync with
+# 2732x2048@60 — the tablet's native mode at scale 4/3 (logical 2049x1536), placed
+# far off-screen so it can't be reached with the mouse. Hyprland only keeps a
+# fractional scale when the logical size is an exact integer; a 2733x2049 mode at
+# 1.5 is valid but forces Moonlight to resample the whole frame (fuzzy), so stay
+# native and use 4/3's exact integer logical size. Keep in sync with
 # config/hypr/modules/monitors.lua and sunshine-connect.sh.
 if [ "$HYPR_CONF_PROVIDER" = "lua" ] ; then
-    hyprctl eval "hl.monitor({output=\"$HEADLESS\", mode=\"2733x2049@60.00\", position=\"9999x0\", scale=1.5})" >> "$LOG" 2>&1
+    hyprctl eval "hl.monitor({output=\"$HEADLESS\", mode=\"2732x2048@60.00\", position=\"9999x0\", scale=1.3333334})" >> "$LOG" 2>&1
 else
-    hyprctl keyword monitor "$HEADLESS,2733x2049@60,9999x0,1.5" >> "$LOG" 2>&1
+    hyprctl keyword monitor "$HEADLESS,2732x2048@60,9999x0,1.3333334" >> "$LOG" 2>&1
 fi
 sleep 0.3
 
