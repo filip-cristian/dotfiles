@@ -133,7 +133,8 @@ PY
 # live on another workspace. The first looked like the person taking over, the
 # second moved the whole screen there in the middle of a request.
 #   - linux.js: give the keyboard back only to a window on the current workspace.
-#   - main.js: a hidden bar never counts as a person taking over.
+#   - main.js: a hidden bar never counts as a person taking over, and a hand-back
+#     that found no window (an empty workspace) is not one either.
 patch_keep_workspace() {
     local dir="$1"
     python3 - "$dir/app/linux.js" <<'PY'
@@ -195,7 +196,7 @@ ANCHOR = "// Only monitor physical input while a model is deciding what to do."
 REPLACEMENTS = [
     (
         "      if (failed || typing || bar.isFocused()) {",
-        "      if (failed || typing || barInFront()) {",
+        "      if (typing || barInFront()) {",
     ),
     (
         "    bar.isFocused() ||\n    version !== barFocusVersion ||",
