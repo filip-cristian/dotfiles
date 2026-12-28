@@ -196,7 +196,7 @@ ANCHOR = "// Only monitor physical input while a model is deciding what to do."
 REPLACEMENTS = [
     (
         "      if (failed || typing || bar.isFocused()) {",
-        "      if (typing || barInFront()) {",
+        "      if (typing || (barInFront() && !nobodyElseHasTheKeyboard)) {",
     ),
     (
         "    bar.isFocused() ||\n    version !== barFocusVersion ||",
@@ -212,13 +212,33 @@ REPLACEMENTS = [
     ),
 ]
 
+FLAG_OLD = "let holding = false;"
+FLAG_NEW = """let holding = false;
+// Set when the keyboard hand-back found no other window to take it (an empty
+// workspace). The bar then keeps the focus, and that is not a person typing.
+let nobodyElseHasTheKeyboard = false;"""
+RELEASE_OLD = """    for (let i = 0; i < 25 && !bar.isDestroyed() && bar.isFocused(); i++)
+      await delay(10);
+    return;"""
+RELEASE_NEW = """    for (let i = 0; i < 25 && !bar.isDestroyed() && bar.isFocused(); i++)
+      await delay(10);
+    nobodyElseHasTheKeyboard = !bar.isDestroyed() && bar.isFocused();
+    return;"""
+
 missing = [old for old, _ in REPLACEMENTS if old not in text]
+missing += [
+    old
+    for old in (ANCHOR, FLAG_OLD, RELEASE_OLD)
+    if old not in text
+]
 if ANCHOR not in text or missing:
     # The app changed in an update: start unpatched instead of breaking.
     print("opensky-prepare: the bar checks moved in this version; no workspace patch.", file=sys.stderr)
     sys.exit(0)
 
 text = text.replace(ANCHOR, HELPER + ANCHOR, 1)
+text = text.replace(FLAG_OLD, FLAG_NEW, 1)
+text = text.replace(RELEASE_OLD, RELEASE_NEW, 1)
 for old, new in REPLACEMENTS:
     text = text.replace(old, new, 1)
 path.write_text(text)
