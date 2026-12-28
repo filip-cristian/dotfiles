@@ -128,7 +128,103 @@ path.write_text(text[:start] + PATCHED + text[end:])
 PY
 }
 
-patch_hypr_monitor "$TMP/app/linux.js"
+# Opensky on a workspace with no window of its own. Hyprland keeps the keyboard
+# on the bar after it hides, and hands focus back to the last window, which can
+# live on another workspace. The first looked like the person taking over, the
+# second moved the whole screen there in the middle of a request.
+#   - linux.js: give the keyboard back only to a window on the current workspace.
+#   - main.js: a hidden bar never counts as a person taking over.
+patch_keep_workspace() {
+    local dir="$1"
+    python3 - "$dir/app/linux.js" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+
+if "const keepPlace" in text:
+    sys.exit(0)  # already patched
+
+OLD_HEAD = "const giveBack = (window) => `"
+OLD_CALL = '''          giveBack(
+            window ? `window = "address:${window.address}"` : "last = true",
+          ),'''
+NEW_HEAD = '''// Handing the keyboard back must never move the screen. Hyprland's "last"
+// window can be a window on another workspace, and focusing it switches that
+// workspace in the middle of a request. Keep the keyboard where it is then.
+const keepPlace = `
+local a = hl.get_active_workspace()
+local w = hl.get_last_window()
+if a and w and w.workspace and w.workspace.id == a.id then
+  hl.dispatch(hl.dsp.focus({ window = w }))
+end`;
+const giveBack = (window) => `'''
+NEW_CALL = '''          window ? giveBack(`window = "address:${window.address}"`) : keepPlace,'''
+
+if OLD_HEAD not in text or OLD_CALL not in text:
+    # The app changed in an update: start unpatched instead of breaking.
+    print("opensky-prepare: release() not found in this version; workspace left alone.", file=sys.stderr)
+    sys.exit(0)
+
+text = text.replace(OLD_HEAD, NEW_HEAD, 1).replace(OLD_CALL, NEW_CALL, 1)
+path.write_text(text)
+PY
+    python3 - "$dir/app/main.js" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+
+if "function barInFront" in text:
+    sys.exit(0)  # already patched
+
+HELPER = '''// A hidden bar cannot have taken the keyboard. On a workspace with no other
+// window Hyprland keeps the focus on the bar after it hides, and that looked
+// like a person taking over, so every request ended "Paused. You took over.".
+function barInFront() {
+  try {
+    return !bar.isDestroyed() && bar.isVisible() && bar.isFocused();
+  } catch {
+    return false;
+  }
+}
+'''
+ANCHOR = "// Only monitor physical input while a model is deciding what to do."
+REPLACEMENTS = [
+    (
+        "      if (failed || typing || bar.isFocused()) {",
+        "      if (failed || typing || barInFront()) {",
+    ),
+    (
+        "    bar.isFocused() ||\n    version !== barFocusVersion ||",
+        "    barInFront() ||\n    version !== barFocusVersion ||",
+    ),
+    (
+        "      bar.isFocused() ||\n      (driver.typing() && !background && (physical || !guard.concurrent))",
+        "      barInFront() ||\n      (driver.typing() && !background && (physical || !guard.concurrent))",
+    ),
+    (
+        "        if (!returned || bar.isFocused() || version !== barFocusVersion)",
+        "        if (!returned || barInFront() || version !== barFocusVersion)",
+    ),
+]
+
+missing = [old for old, _ in REPLACEMENTS if old not in text]
+if ANCHOR not in text or missing:
+    # The app changed in an update: start unpatched instead of breaking.
+    print("opensky-prepare: the bar checks moved in this version; no workspace patch.", file=sys.stderr)
+    sys.exit(0)
+
+text = text.replace(ANCHOR, HELPER + ANCHOR, 1)
+for old, new in REPLACEMENTS:
+    text = text.replace(old, new, 1)
+path.write_text(text)
+PY
+}
+
+patch_keep_workspace "$TMP"
 
 write_rate_limit() {
     local dir="$1"
