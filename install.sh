@@ -284,6 +284,53 @@ if [ -f "$HOME/.local/bin/blanc" ]; then
     success "Blanc wrapper linked to /usr/local/bin/blanc."
 fi
 
+# 6b. Opensky (AUR opensky-bin)
+# Two things break Opensky on this machine out of the box:
+#  - the AUR launcher passes the app path in a way Electron 45 drops, so
+#    Electron opens its own welcome window instead of the app;
+#  - Opensky 0.9.19 on Hyprland refuses to see the screen unless Hyprland has
+#    exactly one output, and this laptop has three (ultrawide, built-in panel
+#    and the headless stream used for Sunshine).
+# scripts/opensky starts a private patched copy of the app instead, and
+# scripts/opensky-prepare rebuilds that copy by itself after every package
+# update (it is keyed on the hash of the installed app.asar). Neither script
+# needs root, and /usr/lib/opensky stays exactly as pacman installed it.
+if pacman -Qq opensky-bin &>/dev/null; then
+    info "Preparing the Opensky app copy..."
+    "$HOME/.local/bin/opensky-prepare" ||
+        warn "Opensky could not be prepared. It will start unpatched and may not see the screen with several displays."
+
+    # Keys are secret, so they never live in the repository. The example file
+    # only explains the variable names.
+    if [ ! -f "$HOME/.config/opensky/env" ]; then
+        mkdir -p "$HOME/.config/opensky"
+        cp "$REPO_CONFIG_DIR/opensky/env.example" "$HOME/.config/opensky/env"
+        chmod 600 "$HOME/.config/opensky/env"
+        warn "Created ~/.config/opensky/env — put GEMINI_API_KEY=... in it, then restart Opensky."
+    fi
+
+    # The tray and the desktop menu look for a .desktop entry, not a shell path.
+    mkdir -p "$HOME/.local/share/applications"
+    cat > "$HOME/.local/share/applications/opensky.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=Opensky
+Exec=opensky %U
+Terminal=false
+Type=Application
+Icon=opensky
+StartupWMClass=Opensky
+Comment=Control your desktop by voice or text
+Categories=Utility;
+DESKTOP
+
+    # Hyprland shortcuts and .desktop launchers use their own PATH, which does
+    # not include ~/.local/bin.
+    sudo ln -sf "$HOME/.local/bin/opensky" /usr/local/bin/opensky
+    success "Opensky launcher installed (opensky, Super + E)."
+else
+    warn "opensky-bin is not installed — skipping the Opensky launcher."
+fi
+
 # 7. LibreWolf Configuration & Extensions
 if command -v librewolf &>/dev/null; then
     info "Configuring LibreWolf (Search, Cookies, Extensions, gwfox Theme)..."

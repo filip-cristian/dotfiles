@@ -1,0 +1,295 @@
+#!/bin/bash
+# Make a private copy of the installed Opensky app (opensky-bin) and patch it
+# for this computer. Runs again by itself when the package updates, because the
+# copy is keyed on the hash of the installed app.asar.
+#
+# Why the patch:
+#  - Opensky 0.9.19 on Hyprland refuses to take a screen picture unless there
+#    is exactly one output. This computer has three (ultrawide, laptop panel,
+#    headless stream), so the patch works on the display with the pointer.
+#  - It keeps the monitor's place in the layout and divides the size by the
+#    display scale, because Hyprland reports the pointer in layout units.
+#  - Free API plans limit requests per minute, and a 429 stops the app. The
+#    patch waits and asks again, with a delay that doubles each time.
+#  - The app ships a navy blue theme. The patch loads one small style sheet
+#    after the theme and turns the window surfaces near-black.
+#
+# Nothing here touches the package files: /usr/lib/opensky stays as pacman
+# installed it. The copy lives in ~/.local/share/opensky/app.
+set -euo pipefail
+
+RES="/usr/lib/opensky/resources"
+SRC="$RES/app.asar"
+DATA="${XDG_DATA_HOME:-$HOME/.local/share}/opensky"
+DST="$DATA/app"
+STAMP="$DATA/app.sha256"
+BIN_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+
+if [ ! -f "$SRC" ]; then
+    echo "opensky-prepare: $SRC not found. Install the opensky-bin package." >&2
+    exit 1
+fi
+
+for tool in node python3 sha256sum; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "opensky-prepare: $tool is missing; cannot build the patched copy." >&2
+        exit 1
+    fi
+done
+
+hash=$(sha256sum "$SRC" | cut -d' ' -f1)
+if [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$hash" ] && [ -f "$DST/app/linux.js" ]; then
+    exit 0
+fi
+
+mkdir -p "$DATA"
+TMP="$DATA/app.tmp.$$"
+trap 'rm -rf "$TMP"' EXIT
+rm -rf "$TMP"
+
+node "$BIN_DIR/opensky-asar.js" "$SRC" "$TMP"
+
+# The desktop helper scripts stay outside the archive.
+if [ -d "$RES/app.asar.unpacked" ]; then
+    cp -a "$RES/app.asar.unpacked/." "$TMP/"
+fi
+
+patch_hypr_monitor() {
+    local file="$1"
+    [ -f "$file" ] || return 0
+    python3 - "$file" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+
+MARKER = "Position and pointer come in layout units"
+if MARKER in text:
+    sys.exit(0)  # already patched
+
+START = "  async function hyprMonitor(signal) {"
+END = "\n  // Which window has the keyboard and where."
+start = text.find(START)
+end = text.find(END, start) if start >= 0 else -1
+if start < 0 or end < 0:
+    # The app changed in an update: start unpatched instead of breaking.
+    print("opensky-prepare: hyprMonitor not found in this version; running unpatched.", file=sys.stderr)
+    sys.exit(0)
+
+PATCHED = '''  async function hyprMonitor(signal) {
+    // Several outputs are allowed: work on the one the pointer is on, and use
+    // it for every picture and coordinate. Its place in the layout is kept, so
+    // what the model sees maps back to the real screen.
+    const [data, at] = await Promise.all([
+      exec("hyprctl", ["-j", "monitors"], undefined, signal),
+      exec("hyprctl", ["-j", "cursorpos"], undefined, signal).catch(() => ""),
+    ]);
+    let monitors;
+    try {
+      monitors = JSON.parse(data);
+    } catch {
+      throw Error("Cannot read the Wayland session.");
+    }
+    if (!Array.isArray(monitors) || !monitors.length)
+      throw Error("Cannot read the Wayland session.");
+    let cursor = null;
+    try {
+      cursor = JSON.parse(at);
+    } catch {
+      cursor = null;
+    }
+    const holds = (m) =>
+      !!cursor &&
+      Number.isFinite(cursor.x) &&
+      Number.isFinite(cursor.y) &&
+      cursor.x >= m.x &&
+      cursor.y >= m.y &&
+      cursor.x < m.x + m.width &&
+      cursor.y < m.y + m.height;
+    const monitor =
+      (cursor && monitors.find(holds)) ??
+      monitors.find((m) => m.focused) ??
+      monitors[0];
+    if (!monitor?.name) throw Error("Cannot read the Wayland session.");
+    const { x, y, width, height, scale, transform, name } = monitor;
+    const rotated = transform % 2 === 1;
+    // Position and pointer come in layout units; the picture comes in pixels.
+    return {
+      name,
+      x,
+      y,
+      width: Math.round((rotated ? height : width) / scale),
+      height: Math.round((rotated ? width : height) / scale),
+    };
+  }'''
+
+path.write_text(text[:start] + PATCHED + text[end:])
+PY
+}
+
+patch_hypr_monitor "$TMP/app/linux.js"
+
+write_rate_limit() {
+    local dir="$1"
+    cat > "$dir/app/rate-limit.js" <<'JS'
+// Free plans limit requests per minute, and the answer is a 429. Wait and ask
+// again with a delay that doubles each time, instead of failing at once.
+
+// 2, 4, 8, 16 and 32 seconds: five more tries.
+const waits = [2000, 4000, 8000, 16000, 32000];
+// The longest wait that the server can ask for.
+const longest = 40000;
+
+const worth = (status) =>
+  status === 429 ||
+  status === 500 ||
+  status === 502 ||
+  status === 503 ||
+  status === 504;
+
+function sleep(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(done, ms);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    }
+    signal?.addEventListener("abort", done, { once: true });
+  });
+}
+
+// A little up and down, so that two windows do not ask at the same moment.
+const spread = () => 0.8 + Math.random() * 0.4;
+
+async function retry(request, tell, signal) {
+  for (let i = 0; ; i += 1) {
+    const response = await request();
+    if (!worth(response.status)) return response;
+    if (i >= waits.length || signal?.aborted) return response;
+    const asked = Number(response.headers?.get("retry-after"));
+    const ms =
+      Number.isFinite(asked) && asked > 0
+        ? Math.min(asked * 1000, longest)
+        : Math.round(waits[i] * spread());
+    // Let go of the answer that we throw away.
+    try {
+      await response.body?.cancel?.();
+    } catch {}
+    tell?.(ms);
+    await sleep(ms, signal);
+    // The request has a time limit. Give back the answer that we have.
+    if (signal?.aborted) return response;
+  }
+}
+
+module.exports = { retry };
+JS
+}
+
+patch_rate_limit() {
+    local file="$1"
+    [ -f "$file" ] || return 0
+    python3 - "$file" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+
+if 'require("./rate-limit")' in text:
+    sys.exit(0)  # already patched
+
+OLD = '''  send(url, init) {
+    return this.request(url, init);
+  }'''
+NEW = '''  send(url, init) {
+    return retry(
+      () => this.request(url, init),
+      (ms) =>
+        this.status?.(
+          "Rate limited. Trying again in " + Math.ceil(ms / 1000) + "s\u2026",
+        ),
+      init.signal,
+    );
+  }'''
+HEAD = 'const { conversation } = require("./conversation");'
+
+if OLD not in text or HEAD not in text:
+    # The app changed in an update: start unpatched instead of breaking.
+    print("opensky-prepare: send() not found in this version; no retry.", file=sys.stderr)
+    sys.exit(0)
+
+text = text.replace(OLD, NEW, 1)
+text = text.replace(HEAD, 'const { retry } = require("./rate-limit");\n' + HEAD, 1)
+path.write_text(text)
+PY
+}
+
+patch_rate_limit "$TMP/app/chat-completions.js"
+if grep -q 'require("./rate-limit")' "$TMP/app/chat-completions.js"; then
+    write_rate_limit "$TMP"
+fi
+
+write_theme() {
+    local dir="$1"
+    cat > "$dir/app/opensky-black.css" <<'CSS'
+/* Loaded after tokens.css: same theme with near-black window surfaces.
+   Text, lines and fills stay as they are. The blue accents stay blue, so an
+   active control still stands out against the black. */
+:root {
+  --color-text-2: #dedee3e0;
+  --color-text-3: #c9c9cfb8;
+  --color-on-light: #0b0b0d;
+  --color-surface-top: #1c1c1ff7;
+  --color-surface-bottom: #0b0b0dfa;
+  --color-surface-solid: #141417;
+  --color-well: #000000a6;
+  --color-shadow: #000000b3;
+  --color-glow: #ffffff26;
+  --color-off: #5f5f66;
+  --color-key-face: #e2e2e6;
+  --color-key-side: #a5a5ab;
+  --color-daylight: #f3f3f5;
+  --color-on-light-2: #2c2c31;
+}
+CSS
+}
+
+patch_theme() {
+    local file="$1"
+    [ -f "$file" ] || return 0
+    grep -q 'opensky-black.css' "$file" && return 0
+    python3 - "$file" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+
+OLD = '<link rel="stylesheet" href="tokens.css" />'
+NEW = OLD + '\n    <link rel="stylesheet" href="opensky-black.css" />'
+
+if OLD not in text:
+    # The page changed in an update: keep the app's own colours.
+    sys.exit(0)
+
+path.write_text(text.replace(OLD, NEW, 1))
+PY
+}
+
+for page in bar coach helper menu overlay setup; do
+    patch_theme "$TMP/app/$page.html"
+done
+if grep -qs 'opensky-black.css' "$TMP/app/bar.html"; then
+    write_theme "$TMP"
+fi
+
+rm -rf "$DST.old"
+[ -d "$DST" ] && mv "$DST" "$DST.old"
+mv "$TMP" "$DST"
+rm -rf "$DST.old"
+printf '%s\n' "$hash" > "$STAMP"
+trap - EXIT

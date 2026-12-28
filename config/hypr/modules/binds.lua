@@ -59,11 +59,12 @@ hl.bind(mainMod .. " + ALT + E", hl.dsp.exec_cmd("~/.config/hypr/scripts/panel.s
 hl.bind(mainMod .. " + G", hl.dsp.exec_cmd("~/.config/hypr/scripts/darkwindow.sh toggle"))
 
 -- Navigation (Colemak-DH NEIO) - Like Arrow Keys
--- N=Left, E=Down, I=Up, O=Right
+-- N=Left, I=Up, O=Right. Down moved to SHIFT+E: SUPER + E opens Opensky
+-- (modules/opensky.lua), and one key cannot do both.
 hl.bind(mainMod .. " + N", hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + O", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + I", hl.dsp.focus({ direction = "up" }))
-hl.bind(mainMod .. " + E", hl.dsp.focus({ direction = "down" }))
+hl.bind(mainMod .. " + SHIFT + E", hl.dsp.focus({ direction = "down" }))
 
 -- Move active window (Alt + NEIO) - same directions as focus keys
 hl.bind("ALT + N", hl.dsp.window.move({ direction = "left" }))

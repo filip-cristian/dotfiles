@@ -1,0 +1,45 @@
+#!/bin/bash
+# Start Opensky (AUR opensky-bin) from a private patched copy of the app.
+#
+# Why not /usr/bin/opensky: that launcher hands Electron the app path in a way
+# Electron 45 drops, so Electron opens its own welcome window instead.
+#
+# API keys are read from ~/.config/opensky/env (mode 600, never in git). Edit
+# that file, or copy config/opensky/env.example and fill it in.
+#
+# OPENSKY_SCALE sets the size of the bar and the setup windows (default 1.4).
+set -euo pipefail
+
+BIN_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+RES="/usr/lib/opensky/resources"
+APP="${XDG_DATA_HOME:-$HOME/.local/share}/opensky/app"
+ELECTRON="/usr/lib/electron45/electron"
+
+if [ ! -x "$ELECTRON" ] || [ ! -f "$RES/app.asar" ]; then
+    echo "opensky: opensky-bin and electron45 are not installed (pacman/yay -S opensky-bin)" >&2
+    exit 1
+fi
+
+# Keys stay out of the environment of every child the app starts; the app
+# removes them itself before it launches anything.
+if [ -r "$HOME/.config/opensky/env" ]; then
+    set -a
+    # shellcheck disable=SC1091
+    . "$HOME/.config/opensky/env"
+    set +a
+fi
+
+# Build or refresh the patched copy. If that fails (no node or python3, or an
+# unexpected app layout), start the installed archive instead: the app then has
+# no multi-display patch, which still works on a single display.
+if ! "$BIN_DIR/opensky-prepare"; then
+    echo "opensky: starting the installed app without the display patch" >&2
+    exec "$ELECTRON" --ozone-platform=x11 --password-store=kwallet6 \
+        --force-device-scale-factor="${OPENSKY_SCALE:-1.4}" \
+        --require "$RES/opensky.js" --app "$RES/app.asar" "$@"
+fi
+
+export _APPDIR="$APP" CHROME_DESKTOP="opensky.desktop"
+exec "$ELECTRON" --ozone-platform=x11 --password-store=kwallet6 \
+    --force-device-scale-factor="${OPENSKY_SCALE:-1.4}" \
+    --require "$RES/opensky.js" --app "$APP" "$@"

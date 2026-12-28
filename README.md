@@ -11,6 +11,7 @@ This repository contains my personal system configuration files extracted direct
 * **Application Launcher**: [Tofi](config/tofi/) (Rofi kept for the notification logout menu)
 * **Music Visualizer**: [Cava](config/cava/)
 * **Text Editor/IDE**: [VSCodium](config/VSCodium/) (user settings)
+* **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
 * **Themes**: GTK 3.0 and GTK 4.0 configurations
 * **System**: tailnet-only SSH, autologin, lid-always-on, shutdown-as-restart policy, Bluetooth audio target (see [`system/`](system/))
 
@@ -27,6 +28,8 @@ dotfiles/
 │   ├── gtk-4.0/
 │   ├── hypr/
 │   ├── kitty/
+│   ├── opensky/
+│   │   └── env.example         # key names only; the real keys stay in ~/.config/opensky/env
 │   ├── rofi/
 │   ├── tofi/
 │   ├── starship.toml
@@ -53,6 +56,9 @@ dotfiles/
 │   ├── usr/local/bin/bluetooth-audio-ready.sh
 │   └── usr/local/bin/cups-printer.sh
 ├── scripts/                 # Helper scripts copied to ~/.local/bin
+│   ├── opensky              # starts the patched Opensky copy
+│   ├── opensky-prepare      # rebuilds that copy when the package updates
+│   └── opensky-asar.js      # reads app.asar without extra packages
 ├── install.sh               # Install and symlink script
 ├── packages.txt             # Native Arch packages installed on this system
 ├── packages.aur.txt         # AUR packages installed on this system
@@ -84,6 +90,7 @@ To apply these configuration files onto a new system or restore them on your cur
 6. **Installs System Config**: Copies `system/` into `/etc` and `/usr/local/bin`, reloads systemd, and restarts `sshd` after validating its config with `sshd -t`. It then dry-runs the real power-off helper to confirm the shutdown-as-restart policy can still be overridden.
 7. **Enables Services**: `sshd`, `tailscaled` (plus Tailscale SSH via `tailscale set --ssh`), `plasmalogin` for autologin, `bluetooth` with the `bluetooth-audio-ready` unit, `battery-charge-limit` (pass-through charging, applied and reported at the end of the run), `cups`, and `asusd`. The USB printer queue is built at the end of the same run.
 8. **Builds the Hyprland plugin**: runs `hyprpm add`/`enable`/`reload` for `Hypr-DarkWindow` at the tag matching the running Hyprland release, which is what draws the frosted-glass windows. Skipped (with the command to run) outside a Hyprland session.
+9. **Prepares Opensky**: when `opensky-bin` is installed, builds the private patched copy of the app in `~/.local/share/opensky/app` (see [Opensky](#opensky-scriptsopensky)), creates `~/.config/opensky/env` with mode 600 if it is missing, writes the `.desktop` entry and links `opensky` into `/usr/local/bin`.
 
 ---
 
@@ -168,6 +175,31 @@ hyprpm remove https://github.com/micha4w/Hypr-DarkWindow
 ```
 
 ---
+
+## Opensky (`scripts/opensky`)
+
+Opensky is the voice and text desktop agent from the AUR package `opensky-bin` (GPL/MIT app, `wlrctl` from the AUR and `wtype` from extra are its Hyprland helpers). Three problems on this machine make the packaged launcher unusable, so the repository ships its own:
+
+1. **Wrong entry point.** `/usr/bin/opensky` passes the archive positionally; Electron 45 drops it and shows its own welcome window instead of the app. `scripts/opensky` passes `--app` explicitly.
+2. **One display only.** Opensky 0.9.19 refuses to take a screen picture unless Hyprland reports exactly one output. This laptop has three (ultrawide, built-in panel, headless stream for Sunshine). `scripts/opensky-prepare` patches `hyprMonitor` in `app/linux.js` so the app works on the display that has the pointer, in that display's layout and scale.
+3. **No key store found.** Electron picks its `basic_text` store here and refuses to save an API key. The launcher passes `--password-store=kwallet6`, which is the store this desktop actually runs (`ksecretd`).
+4. **No wait on a rate limit.** A free key answers about 10–15 requests a minute, and Opensky uses one request per action step. A 429 error stopped the task at once. `scripts/opensky-prepare` adds `app/rate-limit.js` and makes `send()` in `app/chat-completions.js` use it: on a 429 or a 5xx answer it waits 2, 4, 8, 16 and 32 seconds (a little up or down) and asks again, up to five more times, and it uses `Retry-After` when the server sends one.
+5. **Navy blue theme.** The app ships dark blue window surfaces. `scripts/opensky-prepare` adds `app/opensky-black.css`, loaded after `tokens.css` in each page, which makes the surfaces near-black and keeps the blue accents.
+
+**Updates.** Nothing under `/usr/lib/opensky` is modified, so a package update is a normal `pacman -Syu`. `scripts/opensky` calls `opensky-prepare` on every start; that script hashes the installed `app.asar` and only rebuilds the private copy when the file changed. If a future version renames the patched function, the patch is skipped, the app still starts, and the script prints a warning instead of failing.
+
+**Keys.** `~/.config/opensky/env` holds them (mode 600) and is never in git; it is created from `config/opensky/env.example`, which only lists the variable names:
+
+```sh
+# ~/.config/opensky/env
+export GEMINI_API_KEY="AQ...."
+```
+
+A Google key on the free tier allows about 10–15 requests a minute, 250,000 input tokens a minute and 500 requests a day on `gemini-3.5-flash-lite` (other Flash models get 5 a minute and 20 a day), so the app is set to `gemini-3.5-flash-lite`. Limits count per project, and the day counts from midnight Pacific time. A run that uses a request every few seconds hits the per-minute limit; the retry patch above makes the app wait instead of stopping.
+
+**Size.** The bar, setup and settings windows are scaled by `--force-device-scale-factor` (default 1.4). Override it per launch with `OPENSKY_SCALE=1.6 opensky`.
+
+**Shortcuts.** `SUPER + E` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. Focus-down moved to `SUPER + SHIFT + E` in `modules/binds.lua` for this. The app's own shortcut in its settings is set to `Super+E` too.
 
 ## Managing Your Dotfiles
 
