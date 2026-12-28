@@ -28,3 +28,17 @@ hl.window_rule({
     no_shadow = true,
     no_blur = true,
 })
+
+-- The bar is one window that is shown again and again, so it keeps the
+-- workspace where it first appeared, and pinning it means focusing it from
+-- another workspace pulls that one forward. That looked like Opensky sending
+-- you back to workspace 1 and pausing. Put the bar on the workspace you are
+-- on every time it opens, so it always appears where you are.
+hl.on("window.open", function(window)
+    if not window or window.class ~= "opensky" then return end
+    if window.title ~= "Opensky" then return end
+    local active = hl.get_active_workspace()
+    if not active then return end
+    if window.workspace and window.workspace.id == active.id then return end
+    hl.dispatch(hl.dsp.window.move({ workspace = active.id, window = window }))
+end)
