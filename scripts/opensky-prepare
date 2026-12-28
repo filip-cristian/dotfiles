@@ -224,6 +224,7 @@ path.write_text(text)
 PY
 }
 
+patch_hypr_monitor "$TMP/app/linux.js"
 patch_keep_workspace "$TMP"
 
 write_rate_limit() {
