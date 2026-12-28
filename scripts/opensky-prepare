@@ -200,15 +200,15 @@ REPLACEMENTS = [
     ),
     (
         "    bar.isFocused() ||\n    version !== barFocusVersion ||",
-        "    barInFront() ||\n    version !== barFocusVersion ||",
+        "    (barInFront() && !nobodyElseHasTheKeyboard) ||\n    version !== barFocusVersion ||",
     ),
     (
         "      bar.isFocused() ||\n      (driver.typing() && !background && (physical || !guard.concurrent))",
-        "      barInFront() ||\n      (driver.typing() && !background && (physical || !guard.concurrent))",
+        "      (barInFront() && !nobodyElseHasTheKeyboard) ||\n      (driver.typing() && !background && (physical || !guard.concurrent))",
     ),
     (
         "        if (!returned || bar.isFocused() || version !== barFocusVersion)",
-        "        if (!returned || barInFront() || version !== barFocusVersion)",
+        "        if (!returned || (barInFront() && !nobodyElseHasTheKeyboard) || version !== barFocusVersion)",
     ),
 ]
 
