@@ -199,7 +199,7 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 
 **Size.** The bar, setup and settings windows are scaled by `--force-device-scale-factor` (default 1.4). Override it per launch with `OPENSKY_SCALE=1.6 opensky`.
 
-**Shortcuts.** `SUPER + E` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. Focus-down moved to `SUPER + SHIFT + E` in `modules/binds.lua` for this. The app's own shortcut in its settings is set to `Super+E` too.
+**Shortcuts.** `SUPER + B` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. The file manager key (`SUPER + B`) was removed for this. The app's own shortcut in its settings is set to `Super+B` too.
 
 ## Managing Your Dotfiles
 

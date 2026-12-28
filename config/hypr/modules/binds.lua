@@ -4,7 +4,6 @@
 
 -- Set programs that you use
 local terminal    = "kitty"
-local fileManager = "dolphin"
 local menu        = "tofi-drun"
 
 ---------------------
@@ -21,7 +20,6 @@ hl.bind(mainMod .. " + M", hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2
 -- (system/etc/systemd/system/systemd-poweroff.service.d), so this neutralises it
 -- for one shutdown. Installed to ~/.local/bin by install.sh.
 hl.bind(mainMod .. " + SHIFT + Q", hl.dsp.exec_cmd("~/.local/bin/poweroff-now.sh"))
-hl.bind(mainMod .. " + B", hl.dsp.exec_cmd(fileManager))
 -- Bluetooth manager: pair the speaker, or pair a phone that streams to this
 -- machine. The same applet also lives in the waybar tray.
 hl.bind(mainMod .. " + ALT + B", hl.dsp.exec_cmd("blueman-manager"))
@@ -59,12 +57,11 @@ hl.bind(mainMod .. " + ALT + E", hl.dsp.exec_cmd("~/.config/hypr/scripts/panel.s
 hl.bind(mainMod .. " + G", hl.dsp.exec_cmd("~/.config/hypr/scripts/darkwindow.sh toggle"))
 
 -- Navigation (Colemak-DH NEIO) - Like Arrow Keys
--- N=Left, I=Up, O=Right. Down moved to SHIFT+E: SUPER + E opens Opensky
--- (modules/opensky.lua), and one key cannot do both.
+-- N=Left, E=Down, I=Up, O=Right
 hl.bind(mainMod .. " + N", hl.dsp.focus({ direction = "left" }))
 hl.bind(mainMod .. " + O", hl.dsp.focus({ direction = "right" }))
 hl.bind(mainMod .. " + I", hl.dsp.focus({ direction = "up" }))
-hl.bind(mainMod .. " + SHIFT + E", hl.dsp.focus({ direction = "down" }))
+hl.bind(mainMod .. " + E", hl.dsp.focus({ direction = "down" }))
 
 -- Move active window (Alt + NEIO) - same directions as focus keys
 hl.bind("ALT + N", hl.dsp.window.move({ direction = "left" }))

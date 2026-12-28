@@ -1,7 +1,7 @@
 -- Opensky: shortcuts and window rules.
 -- Copied from the app's packaging/omarchy/opensky.lua, in this config's style.
--- SUPER + E opens the bar. It also starts the app when it is not running.
-hl.bind("SUPER + E", hl.dsp.exec_cmd("opensky"))
+-- SUPER + B opens the bar. It also starts the app when it is not running.
+hl.bind("SUPER + B", hl.dsp.exec_cmd("opensky"))
 hl.bind("SUPER + ALT + ESCAPE", hl.dsp.exec_cmd("opensky --stop"))
 
 hl.window_rule({

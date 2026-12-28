@@ -326,7 +326,7 @@ DESKTOP
     # Hyprland shortcuts and .desktop launchers use their own PATH, which does
     # not include ~/.local/bin.
     sudo ln -sf "$HOME/.local/bin/opensky" /usr/local/bin/opensky
-    success "Opensky launcher installed (opensky, Super + E)."
+    success "Opensky launcher installed (opensky, Super + B)."
 else
     warn "opensky-bin is not installed — skipping the Opensky launcher."
 fi
