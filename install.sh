@@ -714,7 +714,18 @@ if command -v hyprpm >/dev/null 2>&1; then
     fi
 fi
 
-# 11. Set Fish as default shell
+# 11. Install pc-control skill (optional)
+if prompt_yes_no "Would you like to install the pc-control skill for self-driving desktop apps?"; then
+    info "Installing pc-control skill..."
+    if [[ -f "$SCRIPT_DIR/scripts/install-pc-control.sh" ]]; then
+        "$SCRIPT_DIR/scripts/install-pc-control.sh"
+        success "pc-control skill installed. Try 'cd ~/.agents/skills/pc-control && ./scripts/start-cua-driver.sh'"
+    else
+        warn "pc-control install script not found in dotfiles/scripts/ — skipping."
+    fi
+fi
+
+# 12. Set Fish as default shell
 if [[ "$SHELL" != *"/fish" ]]; then
     if command -v fish &>/dev/null; then
         if prompt_yes_no "Would you like to set Fish as your default shell?"; then
