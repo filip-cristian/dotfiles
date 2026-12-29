@@ -20,6 +20,10 @@
    -- rotates the set hourly (see scripts/wallpaper-rotate.sh).
    hl.exec_cmd("~/.local/bin/wallpaper-rotate.sh")
    hl.exec_cmd("hypridle")
+   -- Paseo daemon (AUR paseo-bin). The unit is static, so nothing pulls it in
+   -- at login; start it once the session exists. It runs the `pi` CLI with the
+   -- `auto` provider, so the quota-router applies unchanged.
+   hl.exec_cmd("systemctl --user start paseo.service")
    hl.exec_cmd("systemctl start power-profiles-daemon.service")
    hl.exec_cmd("powerprofilesctl set power-saver")
    -- Charge limit is not set from here: battery-charge-limit.service owns it,

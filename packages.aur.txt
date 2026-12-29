@@ -8,6 +8,7 @@ tela-circle-icon-theme-black
 yay
 yay-debug
 opensky-bin
+paseo-bin
 wlrctl
 sunshine-bin
 localsend-bin

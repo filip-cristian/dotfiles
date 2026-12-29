@@ -11,7 +11,7 @@ This repository contains my personal system configuration files extracted direct
 * **Application Launcher**: [Tofi](config/tofi/) (Rofi kept for the notification logout menu)
 * **Music Visualizer**: [Cava](config/cava/)
 * **Text Editor/IDE**: [VSCodium](config/VSCodium/) (user settings)
-* **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
+* **Coding agent**: [Paseo](https://paseo.sh/) (AUR `paseo-bin`), which runs the `pi` CLI with the `auto` provider; see [Paseo](#paseo)* **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
 * **Themes**: GTK 3.0 and GTK 4.0 configurations
 * **System**: tailnet-only SSH, autologin, lid-always-on, shutdown-as-restart policy, Bluetooth audio target (see [`system/`](system/))
 
@@ -91,6 +91,7 @@ To apply these configuration files onto a new system or restore them on your cur
 7. **Enables Services**: `sshd`, `tailscaled` (plus Tailscale SSH via `tailscale set --ssh`), `plasmalogin` for autologin, `bluetooth` with the `bluetooth-audio-ready` unit, `battery-charge-limit` (pass-through charging, applied and reported at the end of the run), `cups`, and `asusd`. The USB printer queue is built at the end of the same run.
 8. **Builds the Hyprland plugin**: runs `hyprpm add`/`enable`/`reload` for `Hypr-DarkWindow` at the tag matching the running Hyprland release, which is what draws the frosted-glass windows. Skipped (with the command to run) outside a Hyprland session.
 9. **Prepares Opensky**: when `opensky-bin` is installed, builds the private patched copy of the app in `~/.local/share/opensky/app` (see [Opensky](#opensky-scriptsopensky)), creates `~/.config/opensky/env` with mode 600 if it is missing, writes the `.desktop` entry and links `opensky` into `/usr/local/bin`.
+10. **Starts Paseo**: when `paseo-bin` is installed, starts the `paseo.service` user unit. The unit is static, so `config/hypr/modules/autostart.lua` starts it again at every Hyprland start.
 
 ---
 
@@ -200,6 +201,29 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 **Size.** The bar, setup and settings windows are scaled by `--force-device-scale-factor` (default 1.4). Override it per launch with `OPENSKY_SCALE=1.6 opensky`.
 
 **Shortcuts.** `SUPER + B` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. The file manager key (`SUPER + B`) was removed for this. The app's own shortcut in its settings is set to `Super+B` too.
+
+## Paseo
+
+Paseo is the coding agent app ([paseo.sh](https://paseo.sh/)) from the AUR package `paseo-bin`. It replaced Orca. It ships its own agent list only as a default; this machine does not use it. Paseo starts the installed `pi` CLI instead, so the `auto` provider in `~/.pi/agent` is what runs, and every request still goes through the quota-router (small prompts to z.ai `glm-4.5-flash`, bigger ones to axforge `deepseek-v4.1-flash`).
+
+Start the app with `paseo-desktop`, or a session with `paseo run --provider pi --model auto/auto`.
+
+**Daemon.** `paseo.service` is a session-scoped user unit with no `[Install]` section on purpose: starting it from a login target can race the graphical session. The install script starts it, and `config/hypr/modules/autostart.lua` starts it again at every Hyprland start. To start it by hand:
+
+```sh
+systemctl --user start paseo.service     # listens on 127.0.0.1:6767
+paseo provider diagnostic pi             # should say Ready
+```
+
+**Removing it.**
+
+```sh
+systemctl --user stop paseo.service
+sudo pacman -Rns paseo-bin
+rm -rf ~/.paseo
+```
+
+---
 
 ## Managing Your Dotfiles
 

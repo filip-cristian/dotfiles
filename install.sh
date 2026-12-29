@@ -331,6 +331,22 @@ else
     warn "opensky-bin is not installed — skipping the Opensky launcher."
 fi
 
+# 6c. Paseo (AUR paseo-bin)
+# Paseo runs the installed `pi` CLI as its agent, so it needs no model list of
+# its own: the `auto` provider in ~/.pi/agent, which goes through the
+# quota-router, applies unchanged.
+# The package unit is static on purpose (a login target can race the graphical
+# session), so the daemon is started here and again by
+# config/hypr/modules/autostart.lua at every Hyprland start.
+if pacman -Qq paseo-bin &>/dev/null; then
+    info "Starting the Paseo daemon..."
+    systemctl --user start paseo.service ||
+        warn "The Paseo daemon did not start. Run: systemctl --user start paseo.service"
+    success "Paseo is ready (paseo, paseo-desktop). It starts with Hyprland."
+else
+    warn "paseo-bin is not installed — skipping the Paseo daemon."
+fi
+
 # 7. LibreWolf Configuration & Extensions
 if command -v librewolf &>/dev/null; then
     info "Configuring LibreWolf (Search, Cookies, Extensions, gwfox Theme)..."
