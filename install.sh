@@ -331,45 +331,13 @@ else
     warn "opensky-bin is not installed — skipping the Opensky launcher."
 fi
 
-# 6c. Kortix (coding agent, replaces Paseo) and hypruse (Hyprland computer use)
-# Kortix ships as a CLI binary (~/.kortix/kortix, symlinked into
-# ~/.local/bin) plus a desktop AppImage. It signs in to Kortix Cloud and uses
-# the Gemini Helium free tier through a workspace provider key, so no local
-# router sits in front of it. hypruse gives the agent hands on Hyprland via
-# shell verbs; the agent runs them on this computer through the `computer`
-# connector. Both install user-local, so no pacman is needed.
-KORTIX_VERSION="${KORTIX_VERSION:-0.18.32}"
-
+# 6c. CowAgent (personal AI agent) and hypruse (Hyprland computer use)
+# CowAgent runs on this laptop: web console on the Tailscale address, custom
+# Gemini Helium model, and hypruse as an MCP server in ~/cow/mcp.json. Its
+# config (API key, web password) lives in ~/.cow/config.json, never in git.
+# Both install user-local with uv; no pacman is needed.
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-    warn "~/.local/bin is not on PATH — kortix, hypruse and uv live there."
-fi
-
-if [ ! -x "$HOME/.kortix/kortix" ]; then
-    info "Installing the Kortix CLI..."
-    curl -fsSL https://kortix.com/install | bash ||
-        warn "Kortix CLI install failed. Run: curl -fsSL https://kortix.com/install | bash"
-else
-    info "Kortix CLI already installed. Update it with: kortix update"
-fi
-
-mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
-if [ ! -x "$HOME/.local/bin/kortix-desktop.AppImage" ]; then
-    info "Downloading the Kortix desktop app..."
-    curl -fL -o "$HOME/.local/bin/kortix-desktop.AppImage" \
-        "https://github.com/kortix-ai/CompanyOS/releases/download/v${KORTIX_VERSION}/Kortix-${KORTIX_VERSION}-x86_64.AppImage" ||
-        warn "Kortix desktop download failed."
-    chmod +x "$HOME/.local/bin/kortix-desktop.AppImage" 2>/dev/null || true
-fi
-if [ -x "$HOME/.local/bin/kortix-desktop.AppImage" ]; then
-    cat > "$HOME/.local/share/applications/kortix.desktop" <<DESKTOP
-[Desktop Entry]
-Name=Kortix
-Exec=$HOME/.local/bin/kortix-desktop.AppImage %U
-Terminal=false
-Type=Application
-Comment=Kortix coding agent
-Categories=Development;
-DESKTOP
+    warn "~/.local/bin is not on PATH — hypruse and uv live there."
 fi
 
 if [ ! -x "$HOME/.local/bin/uv" ] && ! command -v uv &>/dev/null; then
@@ -377,6 +345,28 @@ if [ ! -x "$HOME/.local/bin/uv" ] && ! command -v uv &>/dev/null; then
     curl -LsSf https://astral.sh/uv/install.sh | sh || warn "uv install failed."
 fi
 UV_BIN="$(command -v uv 2>/dev/null || echo "$HOME/.local/bin/uv")"
+
+if [ ! -d "$HOME/CowAgent/.git" ]; then
+    info "Cloning CowAgent..."
+    git clone --depth 1 https://github.com/zhayujie/CowAgent.git "$HOME/CowAgent" ||
+        warn "CowAgent clone failed."
+else
+    info "CowAgent already cloned. Update it with: git -C ~/CowAgent pull"
+fi
+
+if [ -d "$HOME/CowAgent" ] && [ -x "$UV_BIN" ]; then
+    if [ ! -x "$HOME/CowAgent/.venv/bin/python" ]; then
+        info "Creating the CowAgent Python 3.12 venv..."
+        "$UV_BIN" venv --python 3.12 "$HOME/CowAgent/.venv" ||
+            warn "CowAgent venv creation failed."
+    fi
+    if [ -x "$HOME/CowAgent/.venv/bin/python" ]; then
+        info "Installing CowAgent requirements..."
+        "$UV_BIN" pip install --python "$HOME/CowAgent/.venv/bin/python" \
+            -r "$HOME/CowAgent/requirements.txt" || warn "CowAgent requirements install failed."
+    fi
+fi
+
 if [ ! -x "$HOME/.local/bin/hypruse" ]; then
     info "Installing hypruse..."
     "$UV_BIN" tool install hypruse || warn "hypruse install failed."
@@ -386,9 +376,82 @@ if [ -x "$HOME/.local/bin/hypruse" ]; then
     success "hypruse is ready (Hyprland computer use); run 'hypruse doctor' to check."
 fi
 
-if [ -x "$HOME/.kortix/kortix" ]; then
-    "$HOME/.kortix/kortix" whoami &>/dev/null ||
-        warn "Kortix is not signed in yet. Run: kortix login"
+mkdir -p "$HOME/.cow" "$HOME/cow/skills" "$HOME/.config/systemd/user"
+if [ -d "$HOME/.agents/skills/hypruse" ]; then
+    rm -rf "$HOME/cow/skills/hypruse"
+    cp -r "$HOME/.agents/skills/hypruse" "$HOME/cow/skills/hypruse"
+fi
+cat > "$HOME/cow/mcp.json" <<'MCP'
+{
+  "mcpServers": {
+    "hypruse": {
+      "command": "/home/phil/.local/bin/hypruse",
+      "args": ["serve"],
+      "tool_name_prefix": "hypruse_",
+      "timeout": 120
+    }
+  }
+}
+MCP
+chmod 600 "$HOME/cow/mcp.json"
+
+if [ ! -f "$HOME/.cow/config.json" ] && [ -f "$HOME/CowAgent/config-template.json" ]; then
+    info "Writing the CowAgent config (Gemini Helium key from ~/.config/opensky/env)..."
+    set -a
+    [ -f "$HOME/.config/opensky/env" ] && . "$HOME/.config/opensky/env"
+    set +a
+    COW_TAILSCALE_IP="$(tailscale ip -4 2>/dev/null | head -1 || true)"
+    COW_WEB_HOST="${COW_TAILSCALE_IP:-0.0.0.0}"
+    COW_WEB_PASSWORD="$(openssl rand -hex 16)"
+    export COW_WEB_HOST COW_WEB_PASSWORD
+    umask 077
+    python3 - "$HOME/CowAgent/config-template.json" "$HOME/.cow/config.json" <<'PYEOF'
+import json, os, sys
+key = os.environ.get("GEMINI_API_KEY", "")
+d = json.load(open(sys.argv[1]))
+d.update({
+    "channel_type": "web",
+    "bot_type": "gemini",
+    "model": "gemini-helium",
+    "gemini_api_key": key,
+    "gemini_api_base": "https://generativelanguage.googleapis.com",
+    "web_host": os.environ.get("COW_WEB_HOST", "127.0.0.1"),
+    "web_port": 9899,
+    "web_password": os.environ.get("COW_WEB_PASSWORD", ""),
+    "agent_permission_mode": "full-access",
+    "agent_workspace": "~/cow",
+    "cow_lang": "en",
+    "self_evolution_enabled": True,
+})
+json.dump(d, open(sys.argv[2], "w"), indent=2, ensure_ascii=False)
+os.chmod(sys.argv[2], 0o600)
+PYEOF
+    umask 022
+fi
+if [ ! -f "$HOME/cow/AGENT.md" ]; then
+    cat > "$HOME/cow/AGENT.md" <<'AGENT'
+# AGENT.md - Who am I?
+
+## Basics
+
+- **Name**: Aria
+- **Role**: Personal AI agent on Filip's Linux desktop
+- **Personality**: Calm, direct, proactive
+
+## Desktop control on this machine
+
+- This machine runs Hyprland. Use the **hypruse MCP tools** (`hypruse_*`) for all desktop control.
+- Load the `hypruse` skill before desktop work. Never use `cua-driver` or `wtype` directly.
+AGENT
+fi
+
+backup_item "$HOME/.config/systemd/user/cowagent.service" "systemd/user/cowagent.service"
+ln -sf "$REPO_CONFIG_DIR/systemd/user/cowagent.service" "$HOME/.config/systemd/user/cowagent.service"
+systemctl --user daemon-reload || true
+systemctl --user enable --now cowagent.service ||
+    warn "cowagent.service did not start. Run: systemctl --user enable --now cowagent.service"
+if [ -f "$HOME/.cow/config.json" ]; then
+    success "CowAgent web console: http://${COW_WEB_HOST:-<tailscale-ip>}:9899 (password in ~/.cow/config.json)"
 fi
 
 # 6d. Quota router and pi

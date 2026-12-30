@@ -1,0 +1,18 @@
+[Unit]
+Description=CowAgent personal AI agent (web console)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/phil/CowAgent
+Environment=PYTHONUNBUFFERED=1
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+Environment=WAYLAND_DISPLAY=wayland-1
+Environment=DISPLAY=:0
+ExecStart=/home/phil/CowAgent/.venv/bin/python /home/phil/CowAgent/app.py
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

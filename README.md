@@ -11,7 +11,7 @@ This repository contains my personal system configuration files extracted direct
 * **Application Launcher**: [Tofi](config/tofi/) (Rofi kept for the notification logout menu)
 * **Music Visualizer**: [Cava](config/cava/)
 * **Text Editor/IDE**: [VSCodium](config/VSCodium/) (user settings)
-* **Coding agent**: [Kortix](https://kortix.com/) (CompanyOS CLI and desktop app) on Gemini Helium (free tier), with [hypruse](https://github.com/IlyasKhallouki/hypruse) for Hyprland computer use; see [Kortix](#kortix)
+* **Personal AI agent**: [CowAgent](https://github.com/zhayujie/CowAgent) on Gemini Helium (free tier), with [hypruse](https://github.com/IlyasKhallouki/hypruse) as an MCP server for Hyprland computer use, reachable from the web and phone over Tailscale; see [CowAgent](#cowagent)
 * **Model router**: [quota-router](scripts/quota-router), a local OpenAI-compatible router that sends local pi requests to z.ai, axforge, Kilo, LLM7, BlockRun and Cloudflare; see [Quota Router](#quota-router)
 * **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
 * **Themes**: GTK 3.0 and GTK 4.0 configurations
@@ -105,7 +105,7 @@ To apply these configuration files onto a new system or restore them on your cur
 7. **Enables Services**: `sshd`, `tailscaled` (plus Tailscale SSH via `tailscale set --ssh`), `plasmalogin` for autologin, `bluetooth` with the `bluetooth-audio-ready` unit, `battery-charge-limit` (pass-through charging, applied and reported at the end of the run), `cups`, and `asusd`. The USB printer queue is built at the end of the same run.
 8. **Builds the Hyprland plugin**: runs `hyprpm add`/`enable`/`reload` for `Hypr-DarkWindow` at the tag matching the running Hyprland release, which is what draws the frosted-glass windows. Skipped (with the command to run) outside a Hyprland session.
 9. **Prepares Opensky**: when `opensky-bin` is installed, builds the private patched copy of the app in `~/.local/share/opensky/app` (see [Opensky](#opensky-scriptsopensky)), creates `~/.config/opensky/env` with mode 600 if it is missing, writes the `.desktop` entry and links `opensky` into `/usr/local/bin`.
-10. **Installs Kortix and hypruse**: downloads the Kortix CLI to `~/.kortix` and the desktop AppImage to `~/.local/bin`, then installs `uv` and `hypruse` (user-local, under `~/.local/bin`) and its agent skill. It warns when Kortix is not signed in yet (`kortix login`).
+10. **Installs CowAgent and hypruse**: clones CowAgent to `~/CowAgent`, creates a Python 3.12 venv with `uv`, installs the requirements, installs `hypruse` and its agent skill, writes `~/cow/mcp.json` (hypruse MCP server) and `~/cow/AGENT.md`, creates `~/.cow/config.json` with the Gemini Helium key from `~/.config/opensky/env` and a random web password (mode 600), links `cowagent.service` and starts it. The console listens on the Tailscale IP, port 9899.
 11. **Sets up the router**: links `config/pi/models.json` and `settings.json` into `~/.pi/agent`, creates `~/.config/axforge/env` and `~/.config/cloudflare/env` with mode 600 if they are missing, links the `quota-router.service` user unit, and enables and starts it. `scripts/quota-router` goes to `~/.local/bin` with the other scripts.
 
 ---
@@ -217,65 +217,84 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 
 **Shortcuts.** `SUPER + B` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. The file manager key (`SUPER + B`) was removed for this. The app's own shortcut in its settings is set to `Super+B` too.
 
-## Kortix
+## CowAgent
 
-Kortix is the coding agent platform ([kortix.com](https://kortix.com/), open source as `kortix-ai/CompanyOS`). It replaced Paseo and Orca. It runs on Kortix Cloud: each session works in its own cloud sandbox, and the agent can also reach this laptop through the computer connector. It uses the **free tier of Gemini Helium**; the free Gemini API key already in `~/.config/opensky/env` is the one OpenSky uses.
+[CowAgent](https://github.com/zhayujie/CowAgent) (MIT) is the personal AI agent on this laptop. It replaced Kortix and Paseo. It runs on this machine: it plans tasks, runs tools and skills, keeps long-term memory, and serves a mobile-friendly web console plus phone apps. It uses the **free tier of Gemini Helium**; the Gemini API key already in `~/.config/opensky/env` is the one OpenSky uses.
 
-**Install.** The CLI binary is `~/.kortix/kortix`, linked as `kortix` and `kortixt` in `~/.local/bin`. The desktop app is `~/.local/bin/kortix-desktop.AppImage` with a launcher at `~/.local/share/applications/kortix.desktop`. The install script installs both; set `KORTIX_VERSION` to pin another version.
+**Install.** The project is cloned to `~/CowAgent` with a Python 3.12 venv at `~/CowAgent/.venv` (created with `uv`). `config/systemd/user/cowagent.service` runs `app.py` at login and restarts it on failure. Agent state lives in `~/cow` (`AGENT.md`, `mcp.json`, `skills/`, memory); configuration lives in `~/.cow/config.json` (mode 600, holds the Gemini key and the web password). Neither is in this repo.
 
-**Sign in.** Run `kortix login` and approve it in the browser. In a terminal without a display, use `kortix login --device` and open the printed link.
-
-**Workspace.** `~/kortix-workspace` is a local git repo with `kortix.yaml`. `kortix ship` creates or syncs it in Kortix Cloud. Then:
+**Web and phone.** The web console listens only on the Tailscale address:
 
 ```sh
-kortix sessions new --prompt "..."   # start a session
-kortix chat <session-id>             # attach to it (kortix tui also works)
-kortix models default                # show the active default model
+http://100.72.138.90:9899     # or http://larp-1.tail16686c.ts.net:9899
 ```
 
-The desktop app opens the same workspaces and sessions.
+The password is `web_password` in `~/.cow/config.json`. Any device on the tailnet (iPad, phone) can open it; nothing is exposed to the public internet. To bind elsewhere, change `web_host` and `web_port` in `~/.cow/config.json` and restart the service. The Android/iOS apps can also pair with `cow pair` (run it from `~/CowAgent/.venv/bin/python -m cli.cli pair` or use the app's server address with the same password).
 
-**Model: Gemini Helium (free tier).** Kortix's LLM gateway calls the provider itself, so the local quota-router is not in front of it. The workspace points a custom OpenAI-compatible provider at Google with the key from `~/.config/opensky/env`:
+**Model: Gemini Helium (free tier).** CowAgent's native Gemini provider is used:
 
-```sh
-kortix providers custom set gemini \\
-  --base-url https://generativelanguage.googleapis.com/v1beta/openai \\
-  --model "gemini-helium=Gemini Helium (free tier)" \\
-  --key-stdin < <(grep -m1 '^export GEMINI_API_KEY=' ~/.config/opensky/env | cut -d= -f2- | tr -d '"')
-kortix models default gemini/gemini-helium
+```json
+{
+  "bot_type": "gemini",
+  "model": "gemini-helium",
+  "gemini_api_key": "<key from ~/.config/opensky/env>",
+  "gemini_api_base": "https://generativelanguage.googleapis.com"
+}
 ```
 
-The model id is `gemini/gemini-helium`. The key is stored encrypted in the workspace and never enters this repo. The free tier is rate limited, and Google says free-tier prompts may be used to improve its products. A temporary or permanent 429 is a rate limit, not a key problem.
+Use the native provider, not the custom OpenAI-compatible one. Google's OpenAI-compatible endpoint needs the Gemini `thought_signature` echoed back on tool calls; CowAgent's OpenAI path drops it, so the second turn fails with HTTP 400. The native provider keeps the raw Gemini parts (`_gemini_raw_parts`) and works. The free tier is rate limited, and Google says free-tier prompts may be used to improve its products. A 429 is a rate limit, not a key problem.
 
-**Computer use with hypruse.** [hypruse](https://github.com/IlyasKhallouki/hypruse) is the Hyprland computer-use server and CLI. It runs over Hyprland IPC with no root, no portals and no ydotool, and it works on its own workspaces (99 down to 90) so the pointer and focus stay with you. It is installed user-local with `uv tool install hypruse` (`~/.local/bin/hypruse`), its skill is in `~/.agents/skills/hypruse` (linked into pi, opencode and gemini), and a copy is committed in `~/kortix-workspace/skills/hypruse` and registered in `kortix.yaml`.
+**Computer use with hypruse.** [hypruse](https://github.com/IlyasKhallouki/hypruse) is the Hyprland computer-use server and CLI. It runs over Hyprland IPC with no root, no portals and no ydotool, and it works on its own workspaces (99 down to 90) so the pointer and focus stay with you. It is installed user-local with `uv tool install hypruse` (`~/.local/bin/hypruse`), its skill is in `~/.agents/skills/hypruse`, and a copy is in `~/cow/skills/hypruse`.
 
-Kortix connectors only reach remote MCP servers (http/sse) from the cloud, so hypruse is used through its shell verbs on this computer instead of an MCP URL:
+CowAgent reads `~/cow/mcp.json` in the standard Claude/Cursor `mcpServers` format and supports stdio, SSE and streamable HTTP:
 
-1. Connect the laptop: `kortix computer connect`, approve in the browser, and allow **Shell** and **Filesystem**. Do not enable Computer Use (`cua-driver`); the agent is told not to use it.
-2. In a private session, the agent calls the `computer` connector (`computer.list_computers`, `computer.shell.exec`) and runs `hypruse desktop`, `hypruse screenshot`, `hypruse click_ui ...` there.
-3. `~/kortix-workspace/agents/worker.md` and `AGENTS.md` give the agent this rule and the first commands. The local tunnel settings live in `~/.agent-tunnel/config.json` (`enabledCapabilities`, `allowedPaths`, `blockedPaths`, `allowedCommands`, `blockedCommands`).
+```json
+{
+  "mcpServers": {
+    "hypruse": {
+      "command": "/home/phil/.local/bin/hypruse",
+      "args": ["serve"],
+      "tool_name_prefix": "hypruse_",
+      "timeout": 120
+    }
+  }
+}
+```
 
-Check it by hand:
+This gives the agent 14 tools (`hypruse_desktop`, `hypruse_screenshot`, `hypruse_click_ui`, `hypruse_keyboard`, `hypruse_launch`, ...). `~/cow/AGENT.md` tells it to use those tools for desktop control, load the hypruse skill first, and never use `cua-driver` or `wtype` directly. The service inherits the Hyprland session variables (`WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `HYPRLAND_INSTANCE_SIGNATURE`) from the systemd user manager.
+
+`~/.cow/config.json` sets `agent_permission_mode` to `full-access` for an autonomous agent; change it to `workspace-write` or `read-only` for a tighter scope. `web_password` protects the console, and only tailnet devices can reach the port.
+
+Check it:
 
 ```sh
+systemctl --user status cowagent.service
+journalctl --user -u cowagent.service -f
 hypruse doctor
 hypruse desktop
-kortix computer status
+```
+
+Update it:
+
+```sh
+git -C ~/CowAgent pull
+"$HOME/.local/bin/uv" pip install --python ~/CowAgent/.venv/bin/python -r ~/CowAgent/requirements.txt
+systemctl --user restart cowagent.service
 ```
 
 **Removing it.**
 
 ```sh
-kortix uninstall
-rm -rf ~/.kortix ~/kortix-workspace ~/.agent-tunnel
-rm -f ~/.local/bin/kortix-desktop.AppImage ~/.local/share/applications/kortix.desktop
+systemctl --user disable --now cowagent.service
+rm -f ~/.config/systemd/user/cowagent.service
+rm -rf ~/CowAgent ~/.cow ~/cow
 ```
 
 ---
 
 ## Quota Router (`scripts/quota-router`)
 
-`quota-router` is a small local web server on `http://127.0.0.1:8790/v1` that speaks the OpenAI chat API. Local pi uses it through the `auto` provider in `~/.pi/agent/models.json`. Kortix does not use it: its gateway calls Gemini Helium directly. It also accepts one model per provider.
+`quota-router` is a small local web server on `http://127.0.0.1:8790/v1` that speaks the OpenAI chat API. Local pi uses it through the `auto` provider in `~/.pi/agent/models.json`. CowAgent does not use it: its native Gemini provider calls Gemini Helium directly. It also accepts one model per provider.
 
 **Which upstream a request goes to:**
 
