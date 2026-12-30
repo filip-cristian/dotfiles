@@ -1,5 +1,5 @@
 [Unit]
-Description=Local quota router for pi and Paseo
+Description=Local quota router for pi
 
 [Service]
 ExecStart=%h/.local/bin/quota-router

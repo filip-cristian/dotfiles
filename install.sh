@@ -331,25 +331,69 @@ else
     warn "opensky-bin is not installed — skipping the Opensky launcher."
 fi
 
-# 6c. Paseo (AUR paseo-bin)
-# Paseo runs the installed `pi` CLI as its agent, so it needs no model list of
-# its own: the `auto` provider in ~/.pi/agent, which goes through the
-# quota-router, applies unchanged.
-# The package unit is static on purpose (a login target can race the graphical
-# session), so the daemon is started here and again by
-# config/hypr/modules/autostart.lua at every Hyprland start.
-if pacman -Qq paseo-bin &>/dev/null; then
-    info "Starting the Paseo daemon..."
-    systemctl --user start paseo.service ||
-        warn "The Paseo daemon did not start. Run: systemctl --user start paseo.service"
-    success "Paseo is ready (paseo, paseo-desktop). It starts with Hyprland."
+# 6c. Kortix (coding agent, replaces Paseo) and hypruse (Hyprland computer use)
+# Kortix ships as a CLI binary (~/.kortix/kortix, symlinked into
+# ~/.local/bin) plus a desktop AppImage. It signs in to Kortix Cloud and uses
+# the Gemini Helium free tier through a workspace provider key, so no local
+# router sits in front of it. hypruse gives the agent hands on Hyprland via
+# shell verbs; the agent runs them on this computer through the `computer`
+# connector. Both install user-local, so no pacman is needed.
+KORTIX_VERSION="${KORTIX_VERSION:-0.18.32}"
+
+if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
+    warn "~/.local/bin is not on PATH — kortix, hypruse and uv live there."
+fi
+
+if [ ! -x "$HOME/.kortix/kortix" ]; then
+    info "Installing the Kortix CLI..."
+    curl -fsSL https://kortix.com/install | bash ||
+        warn "Kortix CLI install failed. Run: curl -fsSL https://kortix.com/install | bash"
 else
-    warn "paseo-bin is not installed — skipping the Paseo daemon."
+    info "Kortix CLI already installed. Update it with: kortix update"
+fi
+
+mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
+if [ ! -x "$HOME/.local/bin/kortix-desktop.AppImage" ]; then
+    info "Downloading the Kortix desktop app..."
+    curl -fL -o "$HOME/.local/bin/kortix-desktop.AppImage" \
+        "https://github.com/kortix-ai/CompanyOS/releases/download/v${KORTIX_VERSION}/Kortix-${KORTIX_VERSION}-x86_64.AppImage" ||
+        warn "Kortix desktop download failed."
+    chmod +x "$HOME/.local/bin/kortix-desktop.AppImage" 2>/dev/null || true
+fi
+if [ -x "$HOME/.local/bin/kortix-desktop.AppImage" ]; then
+    cat > "$HOME/.local/share/applications/kortix.desktop" <<DESKTOP
+[Desktop Entry]
+Name=Kortix
+Exec=$HOME/.local/bin/kortix-desktop.AppImage %U
+Terminal=false
+Type=Application
+Comment=Kortix coding agent
+Categories=Development;
+DESKTOP
+fi
+
+if [ ! -x "$HOME/.local/bin/uv" ] && ! command -v uv &>/dev/null; then
+    info "Installing uv..."
+    curl -LsSf https://astral.sh/uv/install.sh | sh || warn "uv install failed."
+fi
+UV_BIN="$(command -v uv 2>/dev/null || echo "$HOME/.local/bin/uv")"
+if [ ! -x "$HOME/.local/bin/hypruse" ]; then
+    info "Installing hypruse..."
+    "$UV_BIN" tool install hypruse || warn "hypruse install failed."
+fi
+if [ -x "$HOME/.local/bin/hypruse" ]; then
+    PATH="$HOME/.local/bin:$PATH" hypruse skill install --agent pi --agent opencode --agent gemini || true
+    success "hypruse is ready (Hyprland computer use); run 'hypruse doctor' to check."
+fi
+
+if [ -x "$HOME/.kortix/kortix" ]; then
+    "$HOME/.kortix/kortix" whoami &>/dev/null ||
+        warn "Kortix is not signed in yet. Run: kortix login"
 fi
 
 # 6d. Quota router and pi
 # quota-router (scripts/quota-router, copied to ~/.local/bin above) is the one
-# place pi and Paseo talk to. Keys stay in ~/.config/<name>/env, never in git.
+# place local pi uses. Keys stay in ~/.config/<name>/env, never in git.
 # pi's models.json and settings.json are symlinked so the `auto` provider
 # always points at the router; ~/.pi/agent stays a real directory because it
 # also holds auth.json and sessions.
@@ -377,7 +421,7 @@ if [ -f "$REPO_CONFIG_DIR/quota-router/env.example" ]; then
     systemctl --user daemon-reload || true
     systemctl --user enable --now quota-router.service ||
         warn "quota-router did not start. Run: systemctl --user enable --now quota-router.service"
-    success "quota-router is on http://127.0.0.1:8790/v1; pi and Paseo use it through provider auto."
+    success "quota-router is on http://127.0.0.1:8790/v1; pi uses it through provider auto."
 else
     warn "config/quota-router missing from dotfiles — skipping the router setup."
 fi

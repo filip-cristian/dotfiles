@@ -11,8 +11,8 @@ This repository contains my personal system configuration files extracted direct
 * **Application Launcher**: [Tofi](config/tofi/) (Rofi kept for the notification logout menu)
 * **Music Visualizer**: [Cava](config/cava/)
 * **Text Editor/IDE**: [VSCodium](config/VSCodium/) (user settings)
-* **Coding agent**: [Paseo](https://paseo.sh/) (AUR `paseo-bin`), which runs the `pi` CLI with the `auto` provider; see [Paseo](#paseo)
-* **Model router**: [quota-router](scripts/quota-router), a local OpenAI-compatible router that sends pi and Paseo requests to z.ai, axforge, Kilo, LLM7, BlockRun and Cloudflare; see [Quota Router](#quota-router)
+* **Coding agent**: [Kortix](https://kortix.com/) (CompanyOS CLI and desktop app) on Gemini Helium (free tier), with [hypruse](https://github.com/IlyasKhallouki/hypruse) for Hyprland computer use; see [Kortix](#kortix)
+* **Model router**: [quota-router](scripts/quota-router), a local OpenAI-compatible router that sends local pi requests to z.ai, axforge, Kilo, LLM7, BlockRun and Cloudflare; see [Quota Router](#quota-router)
 * **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
 * **Themes**: GTK 3.0 and GTK 4.0 configurations
 * **System**: tailnet-only SSH, autologin, lid-always-on, shutdown-as-restart policy, Bluetooth audio target (see [`system/`](system/))
@@ -105,7 +105,7 @@ To apply these configuration files onto a new system or restore them on your cur
 7. **Enables Services**: `sshd`, `tailscaled` (plus Tailscale SSH via `tailscale set --ssh`), `plasmalogin` for autologin, `bluetooth` with the `bluetooth-audio-ready` unit, `battery-charge-limit` (pass-through charging, applied and reported at the end of the run), `cups`, and `asusd`. The USB printer queue is built at the end of the same run.
 8. **Builds the Hyprland plugin**: runs `hyprpm add`/`enable`/`reload` for `Hypr-DarkWindow` at the tag matching the running Hyprland release, which is what draws the frosted-glass windows. Skipped (with the command to run) outside a Hyprland session.
 9. **Prepares Opensky**: when `opensky-bin` is installed, builds the private patched copy of the app in `~/.local/share/opensky/app` (see [Opensky](#opensky-scriptsopensky)), creates `~/.config/opensky/env` with mode 600 if it is missing, writes the `.desktop` entry and links `opensky` into `/usr/local/bin`.
-10. **Starts Paseo**: when `paseo-bin` is installed, starts the `paseo.service` user unit. The unit is static, so `config/hypr/modules/autostart.lua` starts it again at every Hyprland start.
+10. **Installs Kortix and hypruse**: downloads the Kortix CLI to `~/.kortix` and the desktop AppImage to `~/.local/bin`, then installs `uv` and `hypruse` (user-local, under `~/.local/bin`) and its agent skill. It warns when Kortix is not signed in yet (`kortix login`).
 11. **Sets up the router**: links `config/pi/models.json` and `settings.json` into `~/.pi/agent`, creates `~/.config/axforge/env` and `~/.config/cloudflare/env` with mode 600 if they are missing, links the `quota-router.service` user unit, and enables and starts it. `scripts/quota-router` goes to `~/.local/bin` with the other scripts.
 
 ---
@@ -217,32 +217,65 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 
 **Shortcuts.** `SUPER + B` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. The file manager key (`SUPER + B`) was removed for this. The app's own shortcut in its settings is set to `Super+B` too.
 
-## Paseo
+## Kortix
 
-Paseo is the coding agent app ([paseo.sh](https://paseo.sh/)) from the AUR package `paseo-bin`. It replaced Orca. It ships its own agent list only as a default; this machine does not use it. Paseo starts the installed `pi` CLI instead, so the `auto` provider in `~/.pi/agent` is what runs, and every request goes through the [quota-router](#quota-router-scriptsquota-router) (small prompts to z.ai `glm-4.5-flash`, bigger ones to axforge `deepseek-v4.1-flash`, with Kilo, LLM7, BlockRun and Cloudflare as free fallbacks). The `auto` provider also offers `cf`, `kilo`, `llm7` and `blockrun` as direct models.
+Kortix is the coding agent platform ([kortix.com](https://kortix.com/), open source as `kortix-ai/CompanyOS`). It replaced Paseo and Orca. It runs on Kortix Cloud: each session works in its own cloud sandbox, and the agent can also reach this laptop through the computer connector. It uses the **free tier of Gemini Helium**; the free Gemini API key already in `~/.config/opensky/env` is the one OpenSky uses.
 
-Start the app with `paseo-desktop`, or a session with `paseo run --provider pi --model auto/auto`.
+**Install.** The CLI binary is `~/.kortix/kortix`, linked as `kortix` and `kortixt` in `~/.local/bin`. The desktop app is `~/.local/bin/kortix-desktop.AppImage` with a launcher at `~/.local/share/applications/kortix.desktop`. The install script installs both; set `KORTIX_VERSION` to pin another version.
 
-**Daemon.** `paseo.service` is a session-scoped user unit with no `[Install]` section on purpose: starting it from a login target can race the graphical session. The install script starts it, and `config/hypr/modules/autostart.lua` starts it again at every Hyprland start. To start it by hand:
+**Sign in.** Run `kortix login` and approve it in the browser. In a terminal without a display, use `kortix login --device` and open the printed link.
+
+**Workspace.** `~/kortix-workspace` is a local git repo with `kortix.yaml`. `kortix ship` creates or syncs it in Kortix Cloud. Then:
 
 ```sh
-systemctl --user start paseo.service     # listens on 127.0.0.1:6767
-paseo provider diagnostic pi             # should say Ready
+kortix sessions new --prompt "..."   # start a session
+kortix chat <session-id>             # attach to it (kortix tui also works)
+kortix models default                # show the active default model
+```
+
+The desktop app opens the same workspaces and sessions.
+
+**Model: Gemini Helium (free tier).** Kortix's LLM gateway calls the provider itself, so the local quota-router is not in front of it. The workspace points a custom OpenAI-compatible provider at Google with the key from `~/.config/opensky/env`:
+
+```sh
+kortix providers custom set gemini \\
+  --base-url https://generativelanguage.googleapis.com/v1beta/openai \\
+  --model "gemini-helium=Gemini Helium (free tier)" \\
+  --key-stdin < <(grep -m1 '^export GEMINI_API_KEY=' ~/.config/opensky/env | cut -d= -f2- | tr -d '"')
+kortix models default gemini/gemini-helium
+```
+
+The model id is `gemini/gemini-helium`. The key is stored encrypted in the workspace and never enters this repo. The free tier is rate limited, and Google says free-tier prompts may be used to improve its products. A temporary or permanent 429 is a rate limit, not a key problem.
+
+**Computer use with hypruse.** [hypruse](https://github.com/IlyasKhallouki/hypruse) is the Hyprland computer-use server and CLI. It runs over Hyprland IPC with no root, no portals and no ydotool, and it works on its own workspaces (99 down to 90) so the pointer and focus stay with you. It is installed user-local with `uv tool install hypruse` (`~/.local/bin/hypruse`), its skill is in `~/.agents/skills/hypruse` (linked into pi, opencode and gemini), and a copy is committed in `~/kortix-workspace/skills/hypruse` and registered in `kortix.yaml`.
+
+Kortix connectors only reach remote MCP servers (http/sse) from the cloud, so hypruse is used through its shell verbs on this computer instead of an MCP URL:
+
+1. Connect the laptop: `kortix computer connect`, approve in the browser, and allow **Shell** and **Filesystem**. Do not enable Computer Use (`cua-driver`); the agent is told not to use it.
+2. In a private session, the agent calls the `computer` connector (`computer.list_computers`, `computer.shell.exec`) and runs `hypruse desktop`, `hypruse screenshot`, `hypruse click_ui ...` there.
+3. `~/kortix-workspace/agents/worker.md` and `AGENTS.md` give the agent this rule and the first commands. The local tunnel settings live in `~/.agent-tunnel/config.json` (`enabledCapabilities`, `allowedPaths`, `blockedPaths`, `allowedCommands`, `blockedCommands`).
+
+Check it by hand:
+
+```sh
+hypruse doctor
+hypruse desktop
+kortix computer status
 ```
 
 **Removing it.**
 
 ```sh
-systemctl --user stop paseo.service
-sudo pacman -Rns paseo-bin
-rm -rf ~/.paseo
+kortix uninstall
+rm -rf ~/.kortix ~/kortix-workspace ~/.agent-tunnel
+rm -f ~/.local/bin/kortix-desktop.AppImage ~/.local/share/applications/kortix.desktop
 ```
 
 ---
 
 ## Quota Router (`scripts/quota-router`)
 
-`quota-router` is a small local web server on `http://127.0.0.1:8790/v1` that speaks the OpenAI chat API. pi uses it through the `auto` provider in `~/.pi/agent/models.json`, so Paseo uses it too. It also accepts one model per provider.
+`quota-router` is a small local web server on `http://127.0.0.1:8790/v1` that speaks the OpenAI chat API. Local pi uses it through the `auto` provider in `~/.pi/agent/models.json`. Kortix does not use it: its gateway calls Gemini Helium directly. It also accepts one model per provider.
 
 **Which upstream a request goes to:**
 
