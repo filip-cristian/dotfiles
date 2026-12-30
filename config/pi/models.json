@@ -1,0 +1,104 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "axforge": {
+      "baseUrl": "https://api.axforge.ai/v1",
+      "api": "openai-completions",
+      "apiKey": "!grep -m1 AXFORGE_API_KEY ~/.config/axforge/env | cut -d= -f2",
+      "models": [
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash",
+          "contextWindow": 1048576,
+          "maxTokens": 16384
+        },
+        {
+          "id": "qwen3.8-flash-next",
+          "name": "Qwen3.8 Flash Next",
+          "contextWindow": 500000,
+          "maxTokens": 16384
+        },
+        {
+          "id": "glm-5.3-flash",
+          "name": "GLM-5.3 Flash",
+          "contextWindow": 500000,
+          "maxTokens": 16384
+        },
+        {
+          "id": "qwen3.8-27b",
+          "name": "Qwen3.8 27B",
+          "contextWindow": 262144,
+          "maxTokens": 16384
+        },
+        {
+          "id": "gemma-4-26b-a4b",
+          "name": "Gemma 4 26B",
+          "contextWindow": 131072,
+          "maxTokens": 16384
+        }
+      ]
+    },
+    "zai": {
+      "baseUrl": "https://api.z.ai/api/paas/v4",
+      "api": "openai-completions",
+      "apiKey": "!grep -m1 '^export OPENSKY_CUSTOM_API_KEY=' ~/.config/opensky/env | cut -d= -f2- | tr -d '\"'",
+      "models": [
+        {
+          "id": "glm-4.5-flash",
+          "name": "GLM-4.5 Flash (z.ai free)",
+          "contextWindow": 131072,
+          "maxTokens": 32768
+        }
+      ]
+    },
+    "auto": {
+      "baseUrl": "http://127.0.0.1:8790/v1",
+      "api": "openai-completions",
+      "apiKey": "local",
+      "models": [
+        {
+          "id": "auto",
+          "name": "Auto (z.ai, axforge, kilo, llm7, blockrun, cloudflare)",
+          "contextWindow": 500000,
+          "maxTokens": 16384
+        },
+        {
+          "id": "deepseek-v4.1-flash",
+          "name": "DeepSeek V4.1 Flash (axforge)",
+          "contextWindow": 1048576,
+          "maxTokens": 16384
+        },
+        {
+          "id": "glm-4.5-flash",
+          "name": "GLM-4.5 Flash (z.ai free)",
+          "contextWindow": 131072,
+          "maxTokens": 16384
+        },
+        {
+          "id": "cf",
+          "name": "Cloudflare GLM-4.7 Flash (free)",
+          "contextWindow": 131072,
+          "maxTokens": 16384
+        },
+        {
+          "id": "kilo",
+          "name": "Kilo Auto Free",
+          "contextWindow": 256000,
+          "maxTokens": 16384
+        },
+        {
+          "id": "llm7",
+          "name": "LLM7 Gemma 4 31B (free)",
+          "contextWindow": 256000,
+          "maxTokens": 16384
+        },
+        {
+          "id": "blockrun",
+          "name": "BlockRun Nemotron 3 Super 120B (free)",
+          "contextWindow": 131072,
+          "maxTokens": 16384
+        }
+      ]
+    }
+  }
+}

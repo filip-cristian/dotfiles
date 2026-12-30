@@ -1,0 +1,25 @@
+{
+  "lastChangelogVersion": "1.5.2",
+  "defaultProvider": "auto",
+  "defaultModel": "auto",
+  "retry": {
+    "enabled": true,
+    "maxRetries": 8,
+    "baseDelayMs": 4000,
+    "provider": {
+      "timeoutMs": 600000,
+      "maxRetries": 0
+    }
+  },
+  "defaultThinkingLevel": "off",
+  "cacheWarming": "off",
+  "showCacheMissNotices": false,
+  "compaction": {
+    "enabled": true,
+    "reserveTokens": 30000,
+    "keepRecentTokens": 8000
+  },
+  "branchSummary": {
+    "skipPrompt": true
+  }
+}

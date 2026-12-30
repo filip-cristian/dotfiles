@@ -11,7 +11,9 @@ This repository contains my personal system configuration files extracted direct
 * **Application Launcher**: [Tofi](config/tofi/) (Rofi kept for the notification logout menu)
 * **Music Visualizer**: [Cava](config/cava/)
 * **Text Editor/IDE**: [VSCodium](config/VSCodium/) (user settings)
-* **Coding agent**: [Paseo](https://paseo.sh/) (AUR `paseo-bin`), which runs the `pi` CLI with the `auto` provider; see [Paseo](#paseo)* **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
+* **Coding agent**: [Paseo](https://paseo.sh/) (AUR `paseo-bin`), which runs the `pi` CLI with the `auto` provider; see [Paseo](#paseo)
+* **Model router**: [quota-router](scripts/quota-router), a local OpenAI-compatible router that sends pi and Paseo requests to z.ai, axforge, Kilo, LLM7, BlockRun and Cloudflare; see [Quota Router](#quota-router)
+* **Desktop agent**: [Opensky](config/opensky/env.example) (voice and text control of the desktop, via the AUR `opensky-bin`)
 * **Themes**: GTK 3.0 and GTK 4.0 configurations
 * **System**: tailnet-only SSH, autologin, lid-always-on, shutdown-as-restart policy, Bluetooth audio target (see [`system/`](system/))
 
@@ -30,6 +32,17 @@ dotfiles/
 │   ├── kitty/
 │   ├── opensky/
 │   │   └── env.example         # key names only; the real keys stay in ~/.config/opensky/env
+│   ├── axforge/
+│   │   └── env.example         # axforge key name only
+│   ├── cloudflare/
+│   │   └── env.example         # Cloudflare token and account names only
+│   ├── pi/
+│   │   ├── models.json         # pi providers; `auto` points at the router
+│   │   └── settings.json       # default provider/model: auto
+│   ├── quota-router/
+│   │   └── env.example         # which env file holds which key
+│   ├── systemd/user/
+│   │   └── quota-router.service
 │   ├── rofi/
 │   ├── tofi/
 │   ├── starship.toml
@@ -58,7 +71,8 @@ dotfiles/
 ├── scripts/                 # Helper scripts copied to ~/.local/bin
 │   ├── opensky              # starts the patched Opensky copy
 │   ├── opensky-prepare      # rebuilds that copy when the package updates
-│   └── opensky-asar.js      # reads app.asar without extra packages
+│   ├── opensky-asar.js      # reads app.asar without extra packages
+│   └── quota-router         # local model router on 127.0.0.1:8790
 ├── install.sh               # Install and symlink script
 ├── packages.txt             # Native Arch packages installed on this system
 ├── packages.aur.txt         # AUR packages installed on this system
@@ -92,6 +106,7 @@ To apply these configuration files onto a new system or restore them on your cur
 8. **Builds the Hyprland plugin**: runs `hyprpm add`/`enable`/`reload` for `Hypr-DarkWindow` at the tag matching the running Hyprland release, which is what draws the frosted-glass windows. Skipped (with the command to run) outside a Hyprland session.
 9. **Prepares Opensky**: when `opensky-bin` is installed, builds the private patched copy of the app in `~/.local/share/opensky/app` (see [Opensky](#opensky-scriptsopensky)), creates `~/.config/opensky/env` with mode 600 if it is missing, writes the `.desktop` entry and links `opensky` into `/usr/local/bin`.
 10. **Starts Paseo**: when `paseo-bin` is installed, starts the `paseo.service` user unit. The unit is static, so `config/hypr/modules/autostart.lua` starts it again at every Hyprland start.
+11. **Sets up the router**: links `config/pi/models.json` and `settings.json` into `~/.pi/agent`, creates `~/.config/axforge/env` and `~/.config/cloudflare/env` with mode 600 if they are missing, links the `quota-router.service` user unit, and enables and starts it. `scripts/quota-router` goes to `~/.local/bin` with the other scripts.
 
 ---
 
@@ -204,7 +219,7 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 
 ## Paseo
 
-Paseo is the coding agent app ([paseo.sh](https://paseo.sh/)) from the AUR package `paseo-bin`. It replaced Orca. It ships its own agent list only as a default; this machine does not use it. Paseo starts the installed `pi` CLI instead, so the `auto` provider in `~/.pi/agent` is what runs, and every request still goes through the quota-router (small prompts to z.ai `glm-4.5-flash`, bigger ones to axforge `deepseek-v4.1-flash`).
+Paseo is the coding agent app ([paseo.sh](https://paseo.sh/)) from the AUR package `paseo-bin`. It replaced Orca. It ships its own agent list only as a default; this machine does not use it. Paseo starts the installed `pi` CLI instead, so the `auto` provider in `~/.pi/agent` is what runs, and every request goes through the [quota-router](#quota-router-scriptsquota-router) (small prompts to z.ai `glm-4.5-flash`, bigger ones to axforge `deepseek-v4.1-flash`, with Kilo, LLM7, BlockRun and Cloudflare as free fallbacks). The `auto` provider also offers `cf`, `kilo`, `llm7` and `blockrun` as direct models.
 
 Start the app with `paseo-desktop`, or a session with `paseo run --provider pi --model auto/auto`.
 
@@ -222,6 +237,48 @@ systemctl --user stop paseo.service
 sudo pacman -Rns paseo-bin
 rm -rf ~/.paseo
 ```
+
+---
+
+## Quota Router (`scripts/quota-router`)
+
+`quota-router` is a small local web server on `http://127.0.0.1:8790/v1` that speaks the OpenAI chat API. pi uses it through the `auto` provider in `~/.pi/agent/models.json`, so Paseo uses it too. It also accepts one model per provider.
+
+**Which upstream a request goes to:**
+
+| Model | Order tried |
+| --- | --- |
+| `auto`, small prompt (≤ 8000 est. tokens) | z.ai `glm-4.5-flash` → Kilo `kilo-auto/free` → LLM7 `gemma4:31b` → BlockRun `nvidia/nemotron-3-super-120b` → axforge `deepseek-v4.1-flash` → Cloudflare `@cf/zai-org/glm-4.7-flash` |
+| `auto`, big prompt | axforge `deepseek-v4.1-flash` → z.ai `glm-4.5-flash` → Kilo → LLM7 → BlockRun → Cloudflare |
+| `cf` | Cloudflare only |
+| `kilo`, `kilo/<model>` | Kilo only |
+| `llm7`, `llm7/<model>` | LLM7 only |
+| `blockrun`, `blockrun/<model>` | BlockRun only |
+| `glm-…`, `zai-…` | z.ai only |
+| anything else | axforge, then Cloudflare |
+
+A provider that refuses a request (quota gone, 401–404, 429, 5xx, unreachable) is skipped for a while: 10 min for auth/quota errors, 60 s for 429, 30 s for 5xx, and 1 hour when Cloudflare says the daily 10,000 free neurons are used up. Later requests try the providers that are still up first. 5xx errors are retried twice before switching. Calls run one at a time, because a free axforge account allows only one call at once.
+
+**Keys.** Never in git. Each file is mode 600:
+
+| Provider | File | Variables |
+| --- | --- | --- |
+| z.ai (free) | `~/.config/opensky/env` | `OPENSKY_CUSTOM_API_KEY` (the key Opensky already uses) |
+| axforge | `~/.config/axforge/env` | `AXFORGE_API_KEY` |
+| Cloudflare Workers AI | `~/.config/cloudflare/env` | `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` |
+| Kilo, LLM7, BlockRun | `~/.config/<name>/env` | `KILO_API_KEY`, `LLM7_API_KEY`, `BLOCKRUN_API_KEY` (all optional; the free tiers work without a key) |
+
+The free tiers are not unlimited. Cloudflare gives 10,000 neurons a day and resets at 00:00 UTC. LLM7 has a per-minute free allowance that recovers in a minute or so. BlockRun's free pool often says "free model capacity exhausted" (429); when that happens the router skips it for a minute.
+
+**Service.** `config/systemd/user/quota-router.service` is linked to `~/.config/systemd/user/`, enabled for `default.target`, and restarted on failure. The install script starts it. To check it:
+
+```sh
+systemctl --user status quota-router
+curl -sS http://127.0.0.1:8790/v1/models
+tail -5 ~/.local/state/quota-router.log     # one JSON line per request
+```
+
+Each log line shows `wanted` (the model asked for), `upstream`, `model`, `status`, and `fallback: true` with `down_for` seconds when a provider was skipped. Tunables such as `QUOTA_ROUTER_SMALL_TOKENS` and `QUOTA_ROUTER_CF_MODEL` are listed in `config/quota-router/env.example`.
 
 ---
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=Local quota router for pi and Paseo
+
+[Service]
+ExecStart=%h/.local/bin/quota-router
+Restart=on-failure
+Environment=QUOTA_ROUTER_SMALL_TOKENS=8000
+
+[Install]
+WantedBy=default.target

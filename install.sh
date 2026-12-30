@@ -347,6 +347,41 @@ else
     warn "paseo-bin is not installed — skipping the Paseo daemon."
 fi
 
+# 6d. Quota router and pi
+# quota-router (scripts/quota-router, copied to ~/.local/bin above) is the one
+# place pi and Paseo talk to. Keys stay in ~/.config/<name>/env, never in git.
+# pi's models.json and settings.json are symlinked so the `auto` provider
+# always points at the router; ~/.pi/agent stays a real directory because it
+# also holds auth.json and sessions.
+if [ -f "$REPO_CONFIG_DIR/quota-router/env.example" ]; then
+    for env_name in axforge cloudflare; do
+        if [ ! -f "$HOME/.config/$env_name/env" ] && [ -f "$REPO_CONFIG_DIR/$env_name/env.example" ]; then
+            mkdir -p "$HOME/.config/$env_name"
+            cp "$REPO_CONFIG_DIR/$env_name/env.example" "$HOME/.config/$env_name/env"
+            chmod 600 "$HOME/.config/$env_name/env"
+            warn "Created ~/.config/$env_name/env — put the key in it, then restart quota-router."
+        fi
+    done
+
+    mkdir -p "$HOME/.pi/agent"
+    for pi_file in models.json settings.json; do
+        if [ -f "$REPO_CONFIG_DIR/pi/$pi_file" ]; then
+            backup_item "$HOME/.pi/agent/$pi_file" "pi/$pi_file"
+            ln -sf "$REPO_CONFIG_DIR/pi/$pi_file" "$HOME/.pi/agent/$pi_file"
+        fi
+    done
+
+    mkdir -p "$HOME/.config/systemd/user"
+    backup_item "$HOME/.config/systemd/user/quota-router.service" "systemd/user/quota-router.service"
+    ln -sf "$REPO_CONFIG_DIR/systemd/user/quota-router.service" "$HOME/.config/systemd/user/quota-router.service"
+    systemctl --user daemon-reload || true
+    systemctl --user enable --now quota-router.service ||
+        warn "quota-router did not start. Run: systemctl --user enable --now quota-router.service"
+    success "quota-router is on http://127.0.0.1:8790/v1; pi and Paseo use it through provider auto."
+else
+    warn "config/quota-router missing from dotfiles — skipping the router setup."
+fi
+
 # 7. LibreWolf Configuration & Extensions
 if command -v librewolf &>/dev/null; then
     info "Configuring LibreWolf (Search, Cookies, Extensions, gwfox Theme)..."
