@@ -364,6 +364,13 @@ if [ -d "$HOME/CowAgent" ] && [ -x "$UV_BIN" ]; then
         info "Installing CowAgent requirements..."
         "$UV_BIN" pip install --python "$HOME/CowAgent/.venv/bin/python" \
             -r "$HOME/CowAgent/requirements.txt" || warn "CowAgent requirements install failed."
+        info "Installing the CowAgent CLI and browser tool (Playwright)..."
+        "$UV_BIN" pip install --python "$HOME/CowAgent/.venv/bin/python" pip >/dev/null 2>&1 || true
+        "$UV_BIN" pip install --python "$HOME/CowAgent/.venv/bin/python" \
+            -e "$HOME/CowAgent" playwright==1.52.0 || warn "CowAgent CLI/browser install failed."
+        if [ -x "$HOME/CowAgent/.venv/bin/cow" ]; then
+            ln -sf "$HOME/CowAgent/.venv/bin/cow" "$HOME/.local/bin/cow"
+        fi
     fi
 fi
 

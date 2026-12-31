@@ -221,7 +221,9 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 
 [CowAgent](https://github.com/zhayujie/CowAgent) (MIT) is the personal AI agent on this laptop. It replaced Kortix and Paseo. It runs on this machine: it plans tasks, runs tools and skills, keeps long-term memory, and serves a mobile-friendly web console plus phone apps. It uses the **free tier of Gemini Helium**; the Gemini API key already in `~/.config/opensky/env` is the one OpenSky uses.
 
-**Install.** The project is cloned to `~/CowAgent` with a Python 3.12 venv at `~/CowAgent/.venv` (created with `uv`). `config/systemd/user/cowagent.service` runs `app.py` at login and restarts it on failure. Agent state lives in `~/cow` (`AGENT.md`, `mcp.json`, `skills/`, memory); configuration lives in `~/.cow/config.json` (mode 600, holds the Gemini key and the web password). Neither is in this repo.
+**Install.** The project is cloned to `~/CowAgent` with a Python 3.12 venv at `~/CowAgent/.venv` (created with `uv`). `cow` is linked into `~/.local/bin/cow`. `config/systemd/user/cowagent.service` runs `app.py` at login and restarts it on failure. Agent state lives in `~/cow` (`AGENT.md`, `mcp.json`, `skills/`, memory); configuration lives in `~/.cow/config.json` (mode 600, holds the Gemini key and the web password). Neither is in this repo.
+
+**Browser tool.** Playwright is installed in the venv. CowAgent uses the system Chromium (`/usr/bin/chromium`) through Playwright, so no separate Chromium download is needed. If the browser tool reports it is missing after a fresh install, run `cow install-browser` and restart the service.
 
 **Web and phone.** The web console listens only on the Tailscale address:
 
