@@ -244,6 +244,22 @@ The password is `web_password` in `~/.cow/config.json`. Any device on the tailne
 
 Use the native provider, not the custom OpenAI-compatible one. Google's OpenAI-compatible endpoint needs the Gemini `thought_signature` echoed back on tool calls; CowAgent's OpenAI path drops it, so the second turn fails with HTTP 400. The native provider keeps the raw Gemini parts (`_gemini_raw_parts`) and works. The free tier is rate limited, and Google says free-tier prompts may be used to improve its products. A 429 is a rate limit, not a key problem.
 
+**Fallback chain (`chat_fallback`).** When the primary model fails for good (a 429 quota error switches at once), CowAgent walks this ordered chain and answers on the first model that works. The chain is in `~/.cow/config.json` and can also be edited in the web console under Models → Main Model Fallback:
+
+1. `gemini/gemini-3-flash-preview`
+2. `gemini/gemini-3.5-flash-lite`
+3. `gemini/gemini-3.1-flash-lite`
+4. `gemini/gemini-flash-lite-latest`
+5. `gemini/gemini-4-hydrogen`
+6. `custom:zai` → `glm-4.5-flash` (key from `~/.config/opensky/env`, `OPENSKY_CUSTOM_API_KEY`)
+7. `custom:kilo` → `kilo-auto/free` (no key)
+8. `custom:llm7` → `gemma4:31b` (placeholder key `unused`)
+9. `custom:blockrun` → `nvidia/nemotron-3-super-120b` (no key)
+10. `custom:axforge` → `deepseek-v4.1-flash` (key from `~/.config/axforge/env`)
+11. `custom:cloudflare` → `@cf/zai-org/glm-4.7-flash` (account and token from `~/.config/cloudflare/env`)
+
+The first five use the same Gemini key on other Google models; the rest are OpenAI-compatible custom providers with their keys in `~/.cow/config.json`. Free providers may answer 429, 402 or 503 at any time; the chain then moves to the next link, and a run stays on the link that answered. `gemini-4-hydrogen` works but is slow with large agent prompts, so it sits after the fast Google models. Check the active link in `journalctl --user -u cowagent.service -f` (`falling back to ...`).
+
 **Computer use with hypruse.** [hypruse](https://github.com/IlyasKhallouki/hypruse) is the Hyprland computer-use server and CLI. It runs over Hyprland IPC with no root, no portals and no ydotool, and it works on its own workspaces (99 down to 90) so the pointer and focus stay with you. It is installed user-local with `uv tool install hypruse` (`~/.local/bin/hypruse`), its skill is in `~/.agents/skills/hypruse`, and a copy is in `~/cow/skills/hypruse`.
 
 CowAgent reads `~/cow/mcp.json` in the standard Claude/Cursor `mcpServers` format and supports stdio, SSE and streamable HTTP:

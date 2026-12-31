@@ -407,7 +407,23 @@ if [ ! -f "$HOME/.cow/config.json" ] && [ -f "$HOME/CowAgent/config-template.jso
     umask 077
     python3 - "$HOME/CowAgent/config-template.json" "$HOME/.cow/config.json" <<'PYEOF'
 import json, os, sys
+def read_key(path, name):
+    try:
+        for line in open(path):
+            line = line.strip()
+            if line.startswith("export "):
+                line = line[7:]
+            if line.startswith(name + "="):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+home = os.path.expanduser("~")
 key = os.environ.get("GEMINI_API_KEY", "")
+zkey = os.environ.get("OPENSKY_CUSTOM_API_KEY", "") or read_key(home + "/.config/opensky/env", "OPENSKY_CUSTOM_API_KEY")
+akey = read_key(home + "/.config/axforge/env", "AXFORGE_API_KEY")
+cfacct = read_key(home + "/.config/cloudflare/env", "CLOUDFLARE_ACCOUNT_ID")
+cfkey = read_key(home + "/.config/cloudflare/env", "CLOUDFLARE_API_TOKEN")
 d = json.load(open(sys.argv[1]))
 d.update({
     "channel_type": "web",
@@ -422,6 +438,37 @@ d.update({
     "agent_workspace": "~/cow",
     "cow_lang": "en",
     "self_evolution_enabled": True,
+    "custom_providers": [
+        {"id": "zai", "name": "z.ai (GLM-4.5 Flash free)", "api_key": zkey,
+         "api_base": "https://api.z.ai/api/paas/v4", "model": "glm-4.5-flash"},
+        {"id": "kilo", "name": "Kilo (kilo-auto/free)", "api_key": "",
+         "api_base": "https://api.kilo.ai/api/gateway/v1", "model": "kilo-auto/free"},
+        {"id": "llm7", "name": "LLM7 (gemma4:31b free)", "api_key": "unused",
+         "api_base": "https://api.llm7.io/v1", "model": "gemma4:31b"},
+        {"id": "blockrun", "name": "BlockRun (Nemotron free)", "api_key": "",
+         "api_base": "https://blockrun.ai/api/v1", "model": "nvidia/nemotron-3-super-120b"},
+        {"id": "axforge", "name": "axforge (DeepSeek V4.1 Flash)", "api_key": akey,
+         "api_base": "https://api.axforge.ai/v1", "model": "deepseek-v4.1-flash"},
+        {"id": "cloudflare", "name": "Cloudflare Workers AI (GLM-4.7 Flash free)", "api_key": cfkey,
+         "api_base": f"https://api.cloudflare.com/client/v4/accounts/{cfacct}/ai/v1",
+         "model": "@cf/zai-org/glm-4.7-flash"},
+    ],
+    "chat_fallback": {
+        "enabled": True,
+        "chain": [
+            {"provider": "gemini", "model": "gemini-3-flash-preview"},
+            {"provider": "gemini", "model": "gemini-3.5-flash-lite"},
+            {"provider": "gemini", "model": "gemini-3.1-flash-lite"},
+            {"provider": "gemini", "model": "gemini-flash-lite-latest"},
+            {"provider": "gemini", "model": "gemini-4-hydrogen"},
+            {"provider": "custom:zai", "model": "glm-4.5-flash"},
+            {"provider": "custom:kilo", "model": "kilo-auto/free"},
+            {"provider": "custom:llm7", "model": "gemma4:31b"},
+            {"provider": "custom:blockrun", "model": "nvidia/nemotron-3-super-120b"},
+            {"provider": "custom:axforge", "model": "deepseek-v4.1-flash"},
+            {"provider": "custom:cloudflare", "model": "@cf/zai-org/glm-4.7-flash"},
+        ],
+    },
 })
 json.dump(d, open(sys.argv[2], "w"), indent=2, ensure_ascii=False)
 os.chmod(sys.argv[2], 0o600)
