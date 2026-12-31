@@ -394,6 +394,17 @@ cat > "$HOME/cow/mcp.json" <<'MCP'
 }
 MCP
 chmod 600 "$HOME/cow/mcp.json"
+cat > "$HOME/.local/share/applications/cowagent.desktop" <<'DESKTOP'
+[Desktop Entry]
+Name=CowAgent
+Comment=Open the CowAgent web console
+Exec=xdg-open http://100.72.138.90:9899
+Icon=applications-internet
+Terminal=false
+Type=Application
+Categories=Network;
+Keywords=agent;ai;cow;aria;web;
+DESKTOP
 
 if [ ! -f "$HOME/.cow/config.json" ] && [ -f "$HOME/CowAgent/config-template.json" ]; then
     info "Writing the CowAgent config (Gemini Helium key from ~/.config/opensky/env)..."
