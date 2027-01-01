@@ -49,7 +49,7 @@ end
 
 hl.monitor({
     output   = INTERNAL,
-    enabled  = false,
+    disabled = true,
 })
 
 -- 34" ultrawide at its native 180 Hz, left-most and docked at 0x0 so that when
