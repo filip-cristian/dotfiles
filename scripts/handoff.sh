@@ -61,6 +61,26 @@ lua_provider() {
     [ "$(hyprctl dispatch 'hl.dsp.no_op()' 2>/dev/null)" = "ok" ]
 }
 
+# Hide the cursor only while the HEADLESS (remote tablet) display is focused,
+# so the physical monitor gets its pointer back whenever it is the active output.
+cursor_invisible_sync() {
+    local want="$1" cur
+    cur=$(hyprctl getoption cursor:invisible 2>/dev/null | awk '/^bool:/{print $2; exit}')
+    if [ "$want" = "1" ]; then
+        [ "$cur" = "true" ] && return 0
+        hyprctl keyword cursor:invisible true >/dev/null 2>&1 || true
+        if lua_provider; then
+            hyprctl eval 'hl.config({cursor = {invisible = true}})' >/dev/null 2>&1 || true
+        fi
+    else
+        [ "$cur" = "false" ] && return 0
+        hyprctl keyword cursor:invisible false >/dev/null 2>&1 || true
+        if lua_provider; then
+            hyprctl eval 'hl.config({cursor = {invisible = false}})' >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
 monitors_json() {
     hyprctl monitors -j 2>/dev/null || echo '[]'
 }
@@ -333,6 +353,10 @@ apply_handoff() {
     local target="$1" prev_ws="${2:-}"
     [ -n "$target" ] || return 0
     ensure_lit "$target"
+    case "$target" in
+        *HEADLESS*) cursor_invisible_sync 1 ;;
+        *)          cursor_invisible_sync 0 ;;
+    esac
     pin_workspaces "$target"
     move_workspaces_to "$target" 1
     focus_on "$prev_ws" "$target"
@@ -526,6 +550,10 @@ cmd_watch() {
 
         target=$(active_target)
         [ -n "$target" ] || { sleep 1; continue; }
+        case "$focused" in
+            *HEADLESS*) cursor_invisible_sync 1 ;;
+            *)          cursor_invisible_sync 0 ;;
+        esac
         if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ] && [ "${HYPRLAND_INSTANCE_SIGNATURE:-}" != "$last_sig" ]; then
             if [ -n "$last_sig" ]; then
                 # Hyprland was restarted: the compositor lost every runtime
