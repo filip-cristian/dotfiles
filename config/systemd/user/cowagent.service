@@ -10,6 +10,7 @@ Environment=PYTHONUNBUFFERED=1
 Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=WAYLAND_DISPLAY=wayland-1
 Environment=DISPLAY=:0
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do ip -4 addr show tailscale0 2>/dev/null | grep -q 100\\.72\\.138\\.90 && exit 0; sleep 2; done; exit 0'
 ExecStart=/home/phil/CowAgent/.venv/bin/python /home/phil/CowAgent/app.py
 Restart=on-failure
 RestartSec=5
