@@ -1,5 +1,5 @@
 diff --git a/linux/src/host/direct/tr_direct_auth.c b/linux/src/host/direct/tr_direct_auth.c
-index df12fc7..60b7e9c 100644
+index df12fc7..5ae7781 100644
 --- a/linux/src/host/direct/tr_direct_auth.c
 +++ b/linux/src/host/direct/tr_direct_auth.c
 @@ -1,5 +1,6 @@
@@ -34,12 +34,20 @@ index df12fc7..60b7e9c 100644
  static bool valid_label(const tr_jv_t *value, size_t max) {
      const char *s = tr_jv_str(value, "");
      if (!*s || tr_jv_len(value) > max || strlen(s) != tr_jv_len(value)) return false;
-@@ -326,6 +345,11 @@ static int start_pair(tr_host_t *h, const tailhttp_req_t *req, const tr_jv_t *bo
+@@ -326,6 +345,19 @@ static int start_pair(tr_host_t *h, const tailhttp_req_t *req, const tr_jv_t *bo
  static int auth_route_locked(tr_host_t *h, tailhttp_req_t *req, const tr_jv_t *body,
                               response_t *res, bool local_status, uint64_t *gen) {
      if (denied(h, req->peer_ip)) return 403;
 +    if (is_tailnet_peer(req->peer_ip)) {
-+        snprintf(req->auth_id, sizeof(req->auth_id), "%s", req->peer_ip);
++        char id[33];
++        snprintf(id, sizeof(id), "%s", req->peer_ip);
++        if (!find_grant(h, id)) {
++            grant_t *g = new_grant(false);
++            if (!g) return 500;
++            snprintf(g->id, sizeof(g->id), "%s", id);
++            add_grant_locked(h, g);
++        }
++        snprintf(req->auth_id, sizeof(req->auth_id), "%s", id);
 +        *gen = h->direct_auth_gen;
 +        return 0;
 +    }
