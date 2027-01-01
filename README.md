@@ -217,6 +217,20 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 
 **Shortcuts.** `SUPER + B` opens the bar, `SUPER + ALT + ESC` stops a task; both live in `config/hypr/modules/opensky.lua`, together with the window rules that pin the bar and keep the annotation overlay out of focus. The file manager key (`SUPER + B`) was removed for this. The app's own shortcut in its settings is set to `Super+B` too.
 
+## TailRemote
+
+[TailRemote](https://tailremote.com) gives remote desktop access to this Hyprland session from the iPad/phone. The host service is `config/systemd/user/tailremote-host.service` (runs `tailremote up --direct` on port 7444). It waits for the Wayland socket, the Hyprland runtime dir and the Tailscale address, and it sets `WAYLAND_DISPLAY`, `HYPRLAND_INSTANCE_SIGNATURE` and `XDG_RUNTIME_DIR` itself — without those it starts with no displays and cannot capture the screen after a reboot.
+
+The local source clone is `~/tailremote`. A small patch (`scripts/tailremote-no-token.patch`) lets peers in the Tailscale range (`100.64.0.0/10`) use the Direct listener without the 6-character code, and keeps the saved code stable across restarts. After rebuilding the package or pulling an update, reapply and rebuild:
+
+```sh
+cd ~/tailremote && patch -p1 < ~/dotfiles/scripts/tailremote-no-token.patch
+cd linux/build && ninja && sudo cp tailremote /usr/bin/tailremote
+systemctl --user restart tailremote-host.service
+```
+
+Open it at `http://100.72.138.90:7444/` from any tailnet device — no code or password needed. LAN devices still need the code from `tailremote direct token`.
+
 ## CowAgent
 
 [CowAgent](https://github.com/zhayujie/CowAgent) (MIT) is the personal AI agent on this laptop. It replaced Kortix and Paseo. It runs on this machine: it plans tasks, runs tools and skills, keeps long-term memory, and serves a mobile-friendly web console plus phone apps. It uses the **free tier of Gemini Helium**; the Gemini API key already in `~/.config/opensky/env` is the one OpenSky uses.
@@ -231,7 +245,7 @@ A Google key on the free tier allows about 10–15 requests a minute, 250,000 in
 http://100.72.138.90:9899     # or http://larp-1.tail16686c.ts.net:9899
 ```
 
-The password is `web_password` in `~/.cow/config.json`. Any device on the tailnet (iPad, phone) can open it; nothing is exposed to the public internet. To bind elsewhere, change `web_host` and `web_port` in `~/.cow/config.json` and restart the service. The Android/iOS apps can also pair with `cow pair` (run it from `~/CowAgent/.venv/bin/python -m cli.cli pair` or use the app's server address with the same password).
+There is no password: `web_password` in `~/.cow/config.json` is empty, so any device on the tailnet (iPad, phone) opens the console directly; nothing is exposed to the public internet. To bind elsewhere, change `web_host` and `web_port` in `~/.cow/config.json` and restart the service. The service waits for the Tailscale address (`100.72.138.90`) before it starts, so it keeps binding that address after a reboot. The Android/iOS apps can also pair with `cow pair` (run it from `~/CowAgent/.venv/bin/python -m cli.cli pair`).
 
 **Model: Gemini Helium (free tier).** CowAgent's native Gemini provider is used:
 
@@ -281,7 +295,7 @@ CowAgent reads `~/cow/mcp.json` in the standard Claude/Cursor `mcpServers` forma
 
 This gives the agent 14 tools (`hypruse_desktop`, `hypruse_screenshot`, `hypruse_click_ui`, `hypruse_keyboard`, `hypruse_launch`, ...). `~/cow/AGENT.md` tells it to use those tools for desktop control, load the hypruse skill first, and never use `cua-driver` or `wtype` directly. The service inherits the Hyprland session variables (`WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`, `HYPRLAND_INSTANCE_SIGNATURE`) from the systemd user manager.
 
-`~/.cow/config.json` sets `agent_permission_mode` to `full-access` for an autonomous agent; change it to `workspace-write` or `read-only` for a tighter scope. `web_password` protects the console, and only tailnet devices can reach the port.
+`~/.cow/config.json` sets `agent_permission_mode` to `full-access` for an autonomous agent; change it to `workspace-write` or `read-only` for a tighter scope. No console password is set, and only tailnet devices can reach the port.
 
 Check it:
 

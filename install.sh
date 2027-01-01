@@ -512,11 +512,15 @@ fi
 
 backup_item "$HOME/.config/systemd/user/cowagent.service" "systemd/user/cowagent.service"
 ln -sf "$REPO_CONFIG_DIR/systemd/user/cowagent.service" "$HOME/.config/systemd/user/cowagent.service"
+backup_item "$HOME/.config/systemd/user/tailremote-host.service" "systemd/user/tailremote-host.service"
+ln -sf "$REPO_CONFIG_DIR/systemd/user/tailremote-host.service" "$HOME/.config/systemd/user/tailremote-host.service"
 systemctl --user daemon-reload || true
 systemctl --user enable --now cowagent.service ||
     warn "cowagent.service did not start. Run: systemctl --user enable --now cowagent.service"
+systemctl --user enable --now tailremote-host.service ||
+    warn "tailremote-host.service did not start. Run: systemctl --user enable --now tailremote-host.service"
 if [ -f "$HOME/.cow/config.json" ]; then
-    success "CowAgent web console: http://${COW_WEB_HOST:-<tailscale-ip>}:9899 (password in ~/.cow/config.json)"
+    success "CowAgent web console: http://${COW_WEB_HOST:-<tailscale-ip>}:9899 (no password; tailnet only)"
 fi
 
 # 6d. Quota router and pi

@@ -1,0 +1,71 @@
+diff --git a/linux/src/host/direct/tr_direct_auth.c b/linux/src/host/direct/tr_direct_auth.c
+index df12fc7..60b7e9c 100644
+--- a/linux/src/host/direct/tr_direct_auth.c
++++ b/linux/src/host/direct/tr_direct_auth.c
+@@ -1,5 +1,6 @@
+ #include "host/tr_host_internal.h"
+ 
++#include <arpa/inet.h>
+ #include <errno.h>
+ #include <openssl/ssl.h>
+ #include <signal.h>
+@@ -275,6 +276,24 @@ static bool authenticate(tr_host_t *h, tailhttp_req_t *req) {
+     return true;
+ }
+ 
++/* Tailnet peers are already authenticated by Tailscale (100.64.0.0/10 or
++ * fd7a:115c:a1e0::/48), so they do not need the direct-mode code. */
++static bool is_tailnet_peer(const char *ip) {
++    if (!ip || !ip[0]) return false;
++    struct in_addr v4;
++    if (inet_pton(AF_INET, ip, &v4) == 1) {
++        uint32_t addr = ntohl(v4.s_addr);
++        return (addr & 0xFFC00000u) == 0x64400000u;
++    }
++    struct in6_addr v6;
++    if (inet_pton(AF_INET6, ip, &v6) == 1) {
++        return v6.s6_addr[0] == 0xfd && v6.s6_addr[1] == 0x7a &&
++               v6.s6_addr[2] == 0x11 && v6.s6_addr[3] == 0x5c &&
++               v6.s6_addr[4] == 0xa1 && v6.s6_addr[5] == 0xe0;
++    }
++    return false;
++}
++
+ static bool valid_label(const tr_jv_t *value, size_t max) {
+     const char *s = tr_jv_str(value, "");
+     if (!*s || tr_jv_len(value) > max || strlen(s) != tr_jv_len(value)) return false;
+@@ -326,6 +345,11 @@ static int start_pair(tr_host_t *h, const tailhttp_req_t *req, const tr_jv_t *bo
+ static int auth_route_locked(tr_host_t *h, tailhttp_req_t *req, const tr_jv_t *body,
+                              response_t *res, bool local_status, uint64_t *gen) {
+     if (denied(h, req->peer_ip)) return 403;
++    if (is_tailnet_peer(req->peer_ip)) {
++        snprintf(req->auth_id, sizeof(req->auth_id), "%s", req->peer_ip);
++        *gen = h->direct_auth_gen;
++        return 0;
++    }
+     if (local_status) return 0;
+     bool get = !strcmp(req->method, "GET"), post = !strcmp(req->method, "POST");
+     if (get && !strcmp(req->path, "/api/auth-info")) {
+diff --git a/linux/src/host/tr_host.c b/linux/src/host/tr_host.c
+index d1855a6..58af059 100644
+--- a/linux/src/host/tr_host.c
++++ b/linux/src/host/tr_host.c
+@@ -389,12 +389,14 @@ tr_host_t *tr_host_create(const tr_host_config_t *cfg) {
+ 
+     host->direct_port = TR_DIRECT_DEFAULT_PORT;
+     bool replace_token = false;
+-    if (!cfg->direct_mode) {
++    {
+         tr_direct_settings_t ds;
+         tr_settings_load_direct(&ds);
+-        host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds, tr_tailscale_is_installed());
+-        if (tr_settings_is_valid_direct_port((int)ds.port, cfg->port)) {
+-            host->direct_port = ds.port;
++        if (!cfg->direct_mode) {
++            host->direct_want_enabled = tr_settings_resolve_direct_enabled(&ds, tr_tailscale_is_installed());
++            if (tr_settings_is_valid_direct_port((int)ds.port, cfg->port)) {
++                host->direct_port = ds.port;
++            }
+         }
+         if (tr_host_is_short_direct_token(ds.token)) {
+             snprintf(host->direct_token, sizeof(host->direct_token), "%s", ds.token);
