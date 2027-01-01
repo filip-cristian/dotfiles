@@ -1,7 +1,7 @@
 [Unit]
 Description=TailRemote Wayland Remote Desktop Host
-After=graphical-session.target
-Wants=graphical-session.target
+After=hyprland-session.target
+PartOf=hyprland-session.target
 
 [Service]
 Type=simple
@@ -9,10 +9,10 @@ Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=WAYLAND_DISPLAY=wayland-1
 Environment=XDG_CURRENT_DESKTOP=Hyprland
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
-ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do [ -S /run/user/1000/wayland-1 ] && ls -d /run/user/1000/hypr/*/ >/dev/null 2>&1 && ip -4 addr show tailscale0 2>/dev/null | grep -q 100\\.72\\.138\\.90 && exit 0; sleep 2; done; exit 0'
-ExecStart=/bin/sh -c 'export HYPRLAND_INSTANCE_SIGNATURE=$(basename "$(ls -d /run/user/1000/hypr/*/ 2>/dev/null | head -1)"); exec /usr/bin/tailremote up --direct'
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 60); do sig=""; for d in /run/user/1000/hypr/*/; do pid=$(head -n 1 "$d/hyprland.lock" 2>/dev/null); if [ -n "$pid" ] && [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then sig=$(basename "$d"); break; fi; done; [ -n "$sig" ] && [ -S /run/user/1000/wayland-1 ] && ip -4 addr show tailscale0 2>/dev/null | grep -qF 100.72.138.90 && exit 0; sleep 2; done; exit 0'
+ExecStart=/bin/sh -c 'sig=""; for d in /run/user/1000/hypr/*/; do pid=$(head -n 1 "$d/hyprland.lock" 2>/dev/null); if [ -n "$pid" ] && [ -r "/proc/$pid/comm" ] && [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = Hyprland ]; then sig=$(basename "$d"); break; fi; done; export HYPRLAND_INSTANCE_SIGNATURE="$sig"; exec /usr/bin/tailremote up --direct'
 Restart=always
 RestartSec=3
 
 [Install]
-WantedBy=default.target
+WantedBy=hyprland-session.target

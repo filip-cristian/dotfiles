@@ -1,3 +1,99 @@
+diff --git a/linux/src/capture/tr_capture_displays.c b/linux/src/capture/tr_capture_displays.c
+index c313a36..5bf20f8 100644
+--- a/linux/src/capture/tr_capture_displays.c
++++ b/linux/src/capture/tr_capture_displays.c
+@@ -85,8 +85,34 @@ static int list_displays_hypr(tr_display_t *out, int max_out) {
+         }
+     }
+ 
+-    if (count > 0 && !any_primary) {
+-        out[0].primary = true;
++    (void)any_primary;
++    /* Hide the laptop panel (eDP) when any other display is available: it is
++     * kept dark by panel.sh and is not a useful remote target. */
++    if (count > 1) {
++        int n = 0;
++        for (int i = 0; i < count; ++i) {
++            if (strncmp(out[i].id, "eDP", 3) == 0) continue;
++            out[n++] = out[i];
++        }
++        if (n > 0) count = n;
++    }
++    /* Offer HEADLESS (tablet-sized) displays first and make the first one the
++     * default, so viewers pick an iPad-friendly display. */
++    if (count > 1) {
++        tr_display_t ordered[count];
++        int n = 0;
++        for (int i = 0; i < count; ++i) {
++            if (out[i].headless) ordered[n++] = out[i];
++        }
++        for (int i = 0; i < count; ++i) {
++            if (!out[i].headless) ordered[n++] = out[i];
++        }
++        for (int i = 0; i < count; ++i) {
++            out[i] = ordered[i];
++        }
++    }
++    for (int i = 0; i < count; ++i) {
++        out[i].primary = (i == 0);
+     }
+ 
+     tr_json_free(root);
+@@ -685,7 +711,6 @@ void tr_capture_sync_cursor_hide(tr_capture_t *cap) {
+     }
+     pthread_mutex_lock(&g_cursor_hide_mu);
+     bool want_hide = atomic_load(&cap->active) &&
+-                     atomic_load(&cap->is_headless) &&
+                      !atomic_load(&cap->show_cursor);
+     if (want_hide) {
+         tr_hypr_headless_cursor_hide_acquire_locked(cap);
+diff --git a/linux/src/capture/tr_capture_hypr.c b/linux/src/capture/tr_capture_hypr.c
+index 89ff3d5..6689307 100644
+--- a/linux/src/capture/tr_capture_hypr.c
++++ b/linux/src/capture/tr_capture_hypr.c
+@@ -480,6 +480,7 @@ int tr_capture_start_cancellable(tr_capture_t *cap, const atomic_bool *cancel) {
+         cap->use_portal = true;
+         cap->portal_is_virtual = want_virtual;
+         cap->started = true;
++        tr_capture_sync_cursor_hide(cap);
+         return 0;
+     }
+ 
+@@ -513,6 +514,7 @@ void tr_capture_stop(tr_capture_t *cap) {
+         cap->use_portal = false;
+         cap->portal_is_virtual = false;
+         cap->started = false;
++        tr_capture_release_cursor_hide(cap);
+         return;
+     }
+     wake_capture_thread(cap);
+@@ -526,13 +528,13 @@ void tr_capture_set_show_cursor(tr_capture_t *cap, bool show) {
+         return;
+     }
+     bool changed = (atomic_exchange(&cap->show_cursor, show) != show);
++    tr_capture_sync_cursor_hide(cap);
+     if (cap->use_portal) {
+         if (changed && cap->pw_cap) {
+             tr_capture_pw_set_show_cursor(cap->pw_cap, show);
+         }
+         return;
+     }
+-    tr_capture_sync_cursor_hide(cap);
+     if (changed) {
+         atomic_store(&cap->cursor_dirty, true);
+         wake_capture_thread(cap);
+diff --git a/linux/src/capture/tr_capture_internal.h b/linux/src/capture/tr_capture_internal.h
+index 5faff5b..5dd9101 100644
+--- a/linux/src/capture/tr_capture_internal.h
++++ b/linux/src/capture/tr_capture_internal.h
+@@ -195,6 +195,7 @@ static inline bool is_headless_display_id(const char *display_id) {
+         return false;
+     }
+     return strcmp(display_id, "TAILREMOTE") == 0 ||
++           strncmp(display_id, "HEADLESS", 8) == 0 ||
+            tr_capture_sway_is_owned_headless(display_id);
+ }
+ 
 diff --git a/linux/src/host/direct/tr_direct_auth.c b/linux/src/host/direct/tr_direct_auth.c
 index df12fc7..26c6348 100644
 --- a/linux/src/host/direct/tr_direct_auth.c
@@ -87,3 +183,82 @@ index d1855a6..58af059 100644
          }
          if (tr_host_is_short_direct_token(ds.token)) {
              snprintf(host->direct_token, sizeof(host->direct_token), "%s", ds.token);
+diff --git a/linux/src/host/tr_host_display.c b/linux/src/host/tr_host_display.c
+index 455a897..525b093 100644
+--- a/linux/src/host/tr_host_display.c
++++ b/linux/src/host/tr_host_display.c
+@@ -2,6 +2,7 @@
+ #include "capture/tr_portal_session.h"
+ #include "tr_json.h"
+ #include <math.h>
++#include <string.h>
+ 
+ void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr_capture_backend_t backend, bool reconnect) {
+     tr_jb_obj_begin(jb);
+@@ -17,7 +18,9 @@ void tr_host_write_display_json(tr_jb_t *jb, const tr_display_t *d, bool hdr, tr
+     tr_jb_kv_int(jb, "pixelHeight", d->height);
+     tr_jb_kv_int(jb, "refreshRate", d->refresh_hz > 0 ? d->refresh_hz : 60);
+     tr_jb_kv_bool(jb, "primary", d->primary);
+-    tr_jb_kv_bool(jb, "isVirtual", d->headless);
++    tr_jb_kv_bool(jb, "isVirtual", d->headless &&
++        (strcmp(d->id, "TAILREMOTE") == 0 || strcmp(d->id, "VIRTUAL-1") == 0 ||
++         strcmp(d->id, "virtual") == 0));
+     tr_jb_kv_bool(jb, "hdr", hdr && backend == TR_CAPTURE_BACKEND_PORTAL);
+     if (!d->headless) {
+         tr_jb_kv_arr_begin(jb, "modes");
+diff --git a/linux/src/host/tr_host_media.c b/linux/src/host/tr_host_media.c
+index 24b1e60..b08a419 100644
+--- a/linux/src/host/tr_host_media.c
++++ b/linux/src/host/tr_host_media.c
+@@ -6,6 +6,25 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++#include <unistd.h>
++
++static bool display_needs_handoff(const char *id) {
++    return id && strncmp(id, "HEADLESS", 8) == 0;
++}
++
++static void run_handoff(const char *cmd) {
++    const char *home = getenv("HOME");
++    if (!home || !home[0]) return;
++    char path[512];
++    snprintf(path, sizeof(path), "%s/.local/bin/handoff.sh", home);
++    if (access(path, X_OK) != 0) return;
++    pid_t pid = fork();
++    if (pid == 0) {
++        setsid();
++        execl(path, "handoff.sh", cmd, (char *)NULL);
++        _exit(127);
++    }
++}
+ 
+ void tr_host_update_limit(tr_session_t *s, uint32_t width, uint32_t height) {
+     uint32_t limit = tr_video_limit(s->budget, width, height, (uint16_t)s->fps);
+@@ -226,6 +245,7 @@ static void on_rtc_connected(void *userdata) {
+     tr_host_refresh_idle_inhibit_locked(s->host);
+     pthread_mutex_unlock(&s->host->mu);
+     tr_host_sync_sleep_inhibit(s->host);
++    if (display_needs_handoff(s->display_id)) run_handoff("to-headless");
+ }
+ 
+ static void on_rtc_disconnected(void *userdata) {
+@@ -430,5 +450,17 @@ void tr_host_teardown_session_resources(tr_session_t *s) {
+     pthread_cond_destroy(&s->capture_idle);
+     pthread_mutex_destroy(&s->capture_mu);
+     pthread_mutex_destroy(&s->media_mu);
++    bool was_headless = display_needs_handoff(s->display_id);
++    tr_host_t *host = s->host;
++    if (was_headless && host && !host->stopping) {
++        bool other = false;
++        pthread_mutex_lock(&host->mu);
++        for (int i = 0; i < TR_MAX_SESSIONS; ++i) {
++            tr_session_t *o = host->sessions[i];
++            if (o && o != s && display_needs_handoff(o->display_id)) { other = true; break; }
++        }
++        pthread_mutex_unlock(&host->mu);
++        if (!other) run_handoff("to-physical");
++    }
+     free(s);
+ }
