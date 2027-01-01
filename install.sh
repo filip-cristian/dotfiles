@@ -514,11 +514,15 @@ backup_item "$HOME/.config/systemd/user/cowagent.service" "systemd/user/cowagent
 ln -sf "$REPO_CONFIG_DIR/systemd/user/cowagent.service" "$HOME/.config/systemd/user/cowagent.service"
 backup_item "$HOME/.config/systemd/user/tailremote-host.service" "systemd/user/tailremote-host.service"
 ln -sf "$REPO_CONFIG_DIR/systemd/user/tailremote-host.service" "$HOME/.config/systemd/user/tailremote-host.service"
+backup_item "$HOME/.config/systemd/user/ksecretd.service" "systemd/user/ksecretd.service"
+ln -sf "$REPO_CONFIG_DIR/systemd/user/ksecretd.service" "$HOME/.config/systemd/user/ksecretd.service"
 systemctl --user daemon-reload || true
 systemctl --user enable --now cowagent.service ||
     warn "cowagent.service did not start. Run: systemctl --user enable --now cowagent.service"
 systemctl --user enable --now tailremote-host.service ||
     warn "tailremote-host.service did not start. Run: systemctl --user enable --now tailremote-host.service"
+systemctl --user enable ksecretd.service ||
+    warn "ksecretd.service did not enable. Run: systemctl --user enable ksecretd.service"
 if [ -f "$HOME/.cow/config.json" ]; then
     success "CowAgent web console: http://${COW_WEB_HOST:-<tailscale-ip>}:9899 (no password; tailnet only)"
 fi
