@@ -1,5 +1,5 @@
 diff --git a/linux/src/host/direct/tr_direct_auth.c b/linux/src/host/direct/tr_direct_auth.c
-index df12fc7..5ae7781 100644
+index df12fc7..26c6348 100644
 --- a/linux/src/host/direct/tr_direct_auth.c
 +++ b/linux/src/host/direct/tr_direct_auth.c
 @@ -1,5 +1,6 @@
@@ -9,18 +9,22 @@ index df12fc7..5ae7781 100644
  #include <errno.h>
  #include <openssl/ssl.h>
  #include <signal.h>
-@@ -275,6 +276,24 @@ static bool authenticate(tr_host_t *h, tailhttp_req_t *req) {
+@@ -275,6 +276,28 @@ static bool authenticate(tr_host_t *h, tailhttp_req_t *req) {
      return true;
  }
  
-+/* Tailnet peers are already authenticated by Tailscale (100.64.0.0/10 or
-+ * fd7a:115c:a1e0::/48), so they do not need the direct-mode code. */
-+static bool is_tailnet_peer(const char *ip) {
++/* Tailnet (100.64.0.0/10, fd7a:115c:a1e0::/48) and private LAN peers are
++ * already inside the user's own network, so they do not need the code. */
++static bool is_local_peer(const char *ip) {
 +    if (!ip || !ip[0]) return false;
 +    struct in_addr v4;
 +    if (inet_pton(AF_INET, ip, &v4) == 1) {
 +        uint32_t addr = ntohl(v4.s_addr);
-+        return (addr & 0xFFC00000u) == 0x64400000u;
++        return (addr & 0xFFC00000u) == 0x64400000u ||
++               (addr & 0xFF000000u) == 0x0A000000u ||
++               (addr & 0xFFF00000u) == 0xAC100000u ||
++               (addr & 0xFFFF0000u) == 0xC0A80000u ||
++               (addr & 0xFF000000u) == 0x7F000000u;
 +    }
 +    struct in6_addr v6;
 +    if (inet_pton(AF_INET6, ip, &v6) == 1) {
@@ -34,11 +38,17 @@ index df12fc7..5ae7781 100644
  static bool valid_label(const tr_jv_t *value, size_t max) {
      const char *s = tr_jv_str(value, "");
      if (!*s || tr_jv_len(value) > max || strlen(s) != tr_jv_len(value)) return false;
-@@ -326,6 +345,19 @@ static int start_pair(tr_host_t *h, const tailhttp_req_t *req, const tr_jv_t *bo
+@@ -326,6 +349,25 @@ static int start_pair(tr_host_t *h, const tailhttp_req_t *req, const tr_jv_t *bo
  static int auth_route_locked(tr_host_t *h, tailhttp_req_t *req, const tr_jv_t *body,
                               response_t *res, bool local_status, uint64_t *gen) {
      if (denied(h, req->peer_ip)) return 403;
-+    if (is_tailnet_peer(req->peer_ip)) {
++    if (is_local_peer(req->peer_ip)) {
++        if (!strcmp(req->method, "GET") && !strcmp(req->path, "/api/auth-info")) {
++            snprintf(res->json, sizeof(res->json),
++                     "{\"deviceId\":\"%s\",\"hostKey\":\"%s\",\"methods\":[]}",
++                     h->device_id, h->host_key);
++            return 200;
++        }
 +        char id[33];
 +        snprintf(id, sizeof(id), "%s", req->peer_ip);
 +        if (!find_grant(h, id)) {
