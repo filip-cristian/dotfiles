@@ -332,7 +332,7 @@ index 24b1e60..b08a419 100644
      free(s);
  }
 diff --git a/linux/src/tr_input_keyboard.c b/linux/src/tr_input_keyboard.c
-index 867e253..265f943 100644
+index 867e253..48991fc 100644
 --- a/linux/src/tr_input_keyboard.c
 +++ b/linux/src/tr_input_keyboard.c
 @@ -142,6 +142,27 @@ static uint32_t dom_code_to_evdev(const char *code) {
@@ -363,30 +363,43 @@ index 867e253..265f943 100644
  static bool is_modifier_keycode(uint32_t keycode) {
      return keycode == TR_KEY_LEFTSHIFT || keycode == TR_KEY_RIGHTSHIFT ||
             keycode == TR_KEY_LEFTCTRL  || keycode == TR_KEY_RIGHTCTRL  ||
-@@ -387,6 +408,32 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
+@@ -387,6 +408,45 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
      }
  
      if (in->vkbd && in->display && !in->main_keymap_restore_pending) {
 +        if (keycode == TR_KEY_CAPSLOCK && !in->caps_internal) {
++            const uint32_t now = tr_input_now_ms();
 +            if (down) {
 +                if (!in->caps_wire_down) {
 +                    in->caps_wire_down = true;
-+                    in->caps_pending = true;
++                    in->caps_wire_ms = now;
 +                }
++                in->caps_pending = true;
++                in->caps_armed_ms = now;
 +                return;
 +            }
++            /* Browsers send only one Caps Lock event per press: down when
++             * Caps Lock turns on, up when it turns off. Some also send a
++             * down+up pair for one tap. Treat a quick pair as one tap. */
++            const bool paired = in->caps_wire_down && in->caps_pending &&
++                                (uint32_t)(now - in->caps_wire_ms) < 250u;
 +            in->caps_wire_down = false;
-+            in->caps_pending = false;
-+            if (!tr_input_key_bitset_get(in->pressed_keys, TR_KEY_CAPSLOCK)) {
-+                return;
++            if (paired) {
++                in->caps_pending = false;
++            } else {
++                in->caps_pending = true;
++                in->caps_armed_ms = now;
 +            }
-+            in->caps_internal = true;
-+            tr_input_key_locked(in, "CapsLock", false, 0);
-+            in->caps_internal = false;
++            if (tr_input_key_bitset_get(in->pressed_keys, TR_KEY_CAPSLOCK)) {
++                in->caps_internal = true;
++                tr_input_key_locked(in, "CapsLock", false, 0);
++                in->caps_internal = false;
++            }
 +            return;
 +        }
 +        if (down && keycode != TR_KEY_CAPSLOCK && in->caps_pending &&
 +            caps_maps_to_super(in) &&
++            (uint32_t)(tr_input_now_ms() - in->caps_armed_ms) < 1200u &&
 +            !tr_input_key_bitset_get(in->pressed_keys, TR_KEY_CAPSLOCK)) {
 +            in->caps_pending = false;
 +            in->caps_internal = true;
@@ -396,7 +409,7 @@ index 867e253..265f943 100644
          const bool phys_held = tr_input_key_bitset_get(in->pressed_keys, keycode);
          if (!down && !phys_held) {
              return;
-@@ -446,6 +493,14 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
+@@ -446,6 +506,14 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
              }
          }
  
@@ -425,16 +438,18 @@ index 12bf461..ea24e8a 100644
  }
  
 diff --git a/linux/src/tr_input_wayland_internal.h b/linux/src/tr_input_wayland_internal.h
-index ad69fe1..1b572b5 100644
+index ad69fe1..d0c62e6 100644
 --- a/linux/src/tr_input_wayland_internal.h
 +++ b/linux/src/tr_input_wayland_internal.h
-@@ -102,6 +102,9 @@ struct tr_input {
+@@ -102,6 +102,11 @@ struct tr_input {
      bool mods_dirty;
      bool magnify_active;
      bool magnify_synth_ctrl;
 +    bool caps_pending;
 +    bool caps_wire_down;
 +    bool caps_internal;
++    uint32_t caps_wire_ms;
++    uint32_t caps_armed_ms;
      tr_input_state_t wire_state;
      tr_xkb_t xkb;
      tr_input_hypr_t hypr;
