@@ -331,3 +331,110 @@ index 24b1e60..b08a419 100644
 +    }
      free(s);
  }
+diff --git a/linux/src/tr_input_keyboard.c b/linux/src/tr_input_keyboard.c
+index 867e253..265f943 100644
+--- a/linux/src/tr_input_keyboard.c
++++ b/linux/src/tr_input_keyboard.c
+@@ -142,6 +142,27 @@ static uint32_t dom_code_to_evdev(const char *code) {
+     return 0;
+ }
+ 
++static bool caps_maps_to_super(const struct tr_input *in) {
++    if (!in || !in->xkb.keymap || !in->xkb.api.loaded ||
++        !in->xkb.api.has_reverse_lookup) {
++        return false;
++    }
++    const uint32_t layouts = in->xkb.api.keymap_num_layouts(in->xkb.keymap);
++    for (uint32_t layout = 0; layout < layouts; ++layout) {
++        const uint32_t levels = in->xkb.api.keymap_num_levels_for_key(
++            in->xkb.keymap, TR_KEY_CAPSLOCK + 8u, layout);
++        for (uint32_t level = 0; level < levels; ++level) {
++            const xkb_keysym_t *syms = NULL;
++            const int n = in->xkb.api.keymap_key_get_syms_by_level(
++                in->xkb.keymap, TR_KEY_CAPSLOCK + 8u, layout, level, &syms);
++            if (n > 0 && syms && syms[0] == 0xffebu) { /* XKB_KEY_Super_L */
++                return true;
++            }
++        }
++    }
++    return false;
++}
++
+ static bool is_modifier_keycode(uint32_t keycode) {
+     return keycode == TR_KEY_LEFTSHIFT || keycode == TR_KEY_RIGHTSHIFT ||
+            keycode == TR_KEY_LEFTCTRL  || keycode == TR_KEY_RIGHTCTRL  ||
+@@ -387,6 +408,32 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
+     }
+ 
+     if (in->vkbd && in->display && !in->main_keymap_restore_pending) {
++        if (keycode == TR_KEY_CAPSLOCK && !in->caps_internal) {
++            if (down) {
++                if (!in->caps_wire_down) {
++                    in->caps_wire_down = true;
++                    in->caps_pending = true;
++                }
++                return;
++            }
++            in->caps_wire_down = false;
++            in->caps_pending = false;
++            if (!tr_input_key_bitset_get(in->pressed_keys, TR_KEY_CAPSLOCK)) {
++                return;
++            }
++            in->caps_internal = true;
++            tr_input_key_locked(in, "CapsLock", false, 0);
++            in->caps_internal = false;
++            return;
++        }
++        if (down && keycode != TR_KEY_CAPSLOCK && in->caps_pending &&
++            caps_maps_to_super(in) &&
++            !tr_input_key_bitset_get(in->pressed_keys, TR_KEY_CAPSLOCK)) {
++            in->caps_pending = false;
++            in->caps_internal = true;
++            tr_input_key_locked(in, "CapsLock", true, 0);
++            in->caps_internal = false;
++        }
+         const bool phys_held = tr_input_key_bitset_get(in->pressed_keys, keycode);
+         if (!down && !phys_held) {
+             return;
+@@ -446,6 +493,14 @@ void tr_input_key_locked(struct tr_input *in, const char *dom_code, bool down, u
+             }
+         }
+ 
++        if (keycode != TR_KEY_CAPSLOCK && !down &&
++            tr_input_key_bitset_get(in->pressed_keys, TR_KEY_CAPSLOCK) &&
++            caps_maps_to_super(in)) {
++            in->caps_internal = true;
++            tr_input_key_locked(in, "CapsLock", false, 0);
++            in->caps_internal = false;
++        }
++
+         wl_display_flush(in->display);
+     } else if (tr_input_portal_is_active(&in->portal)) {
+         tr_input_portal_key(&in->portal, keycode, down);
+diff --git a/linux/src/tr_input_wayland.c b/linux/src/tr_input_wayland.c
+index 12bf461..ea24e8a 100644
+--- a/linux/src/tr_input_wayland.c
++++ b/linux/src/tr_input_wayland.c
+@@ -725,6 +725,8 @@ static void tr_input_release_all_locked(struct tr_input *in) {
+     }
+     in->magnify_active = false;
+     in->magnify_synth_ctrl = false;
++    in->caps_pending = false;
++    in->caps_wire_down = false;
+     tr_input_portal_release_all(&in->portal);
+ }
+ 
+diff --git a/linux/src/tr_input_wayland_internal.h b/linux/src/tr_input_wayland_internal.h
+index ad69fe1..1b572b5 100644
+--- a/linux/src/tr_input_wayland_internal.h
++++ b/linux/src/tr_input_wayland_internal.h
+@@ -102,6 +102,9 @@ struct tr_input {
+     bool mods_dirty;
+     bool magnify_active;
+     bool magnify_synth_ctrl;
++    bool caps_pending;
++    bool caps_wire_down;
++    bool caps_internal;
+     tr_input_state_t wire_state;
+     tr_xkb_t xkb;
+     tr_input_hypr_t hypr;
